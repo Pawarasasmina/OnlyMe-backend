@@ -29,6 +29,7 @@ import PremiumMembership from "../models/PremiumMembership.js";
 import WorldEntitlement from "../models/WorldEntitlement.js";
 import DreamGift from "../models/DreamGift.js";
 import ApiError from "../utils/ApiError.js";
+import { isGlobalReaction } from "../constants/reactionSet.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
 import { messageVoiceUrl, uploadMessageVoice } from "../services/messageVoiceStorageService.js";
@@ -48,7 +49,6 @@ import { requireCountryFeature } from "../services/monetizationService.js";
 const userFields = "name username avatar role creatorApprovalStatus isVerified status read_receipts activity_status activeStatus";
 const isApprovedCreator = (user) => user?.creatorApprovalStatus === "approved";
 const person = (user, reason = "") => user && ({ id: user._id.toString(), displayName: user.name, name: user.name, username: user.username, avatarUrl: user.avatar || null, role: user.creatorApprovalStatus === "approved" ? "creator" : "fan", isCreator: user.creatorApprovalStatus === "approved", isVerified: Boolean(user.isVerified), activeStatus: serializeProfileStatus(user.activeStatus), atSeenActive: Boolean(user.activeStatus?.isActive && isAtSeen(user.activeStatus)), reason });
-const REACTION_EMOJIS = ["❤️", "😂", "😮", "😢", "😡", "👍"];
 const DISAPPEARING_SECONDS = new Set([0, 3, 10, 30]);
 const disappearingSeconds = (value) => {
   if (value === null || value === undefined || value === "") return null;
@@ -1150,7 +1150,7 @@ function emitReaction(req, message) {
 
 export const setMessageReaction = asyncHandler(async (req, res) => {
   const emoji = String(req.body.emoji || "");
-  if (!REACTION_EMOJIS.includes(emoji)) throw new ApiError(400, "Unsupported message reaction");
+  if (!isGlobalReaction(emoji)) throw new ApiError(400, "Unsupported message reaction");
   const message = await reactionMessage(req);
   message.reactions = message.reactions.filter((reaction) => !reaction.user.equals(req.user._id));
   message.reactions.push({ user: req.user._id, emoji, reactedAt: new Date() });
