@@ -69,7 +69,7 @@ export async function presenceForViewer(viewerId, ids, now = new Date()) {
   const safeIds = [...new Set(ids.map(String))].filter(id => mongoose.isValidObjectId(id) && id !== String(viewerId)).slice(0, 100);
   const [viewer, users, outgoing, incoming, blocks] = await Promise.all([
     User.findById(viewerId).select("activity_status status").lean(),
-    User.find({ _id: { $in: safeIds } }).select("activity_status status +presenceState").lean(),
+    User.find({ _id: { $in: safeIds } }).select("activity_status status activeStatus +presenceState").lean(),
     ProfileRelationship.find({ actor: viewerId, target: { $in: safeIds }, type: "FOLLOW" }).select("target").lean(),
     ProfileRelationship.find({ target: viewerId, actor: { $in: safeIds }, type: "FOLLOW" }).select("actor").lean(),
     UserBlock.find({ $or: [{ blocker: viewerId, blocked: { $in: safeIds } }, { blocked: viewerId, blocker: { $in: safeIds } }] }).select("blocker blocked").lean(),
@@ -80,6 +80,11 @@ export async function presenceForViewer(viewerId, ids, now = new Date()) {
   const byId = new Map(users.map(user => [String(user._id), user]));
   return safeIds.map(userId => {
     const user = byId.get(userId);
-    return { userId, active_now: Boolean(viewer && user && viewer.status === "active" && user.status === "active" && viewer.activity_status !== false && user.activity_status !== false && follows.has(userId) && followers.has(userId) && !blocked.has(userId) && user.presenceState?.foregroundAt && now - new Date(user.presenceState.foregroundAt) < ACTIVE_WINDOW_MS) };
+    return {
+      userId,
+      active_now: Boolean(viewer && user && viewer.status === "active" && user.status === "active" && viewer.activity_status !== false && user.activity_status !== false && follows.has(userId) && followers.has(userId) && !blocked.has(userId) && user.presenceState?.foregroundAt && now - new Date(user.presenceState.foregroundAt) < ACTIVE_WINDOW_MS),
+      activeStatus: serializeProfileStatus(user?.activeStatus),
+      at_seen: Boolean(user?.activeStatus?.isActive && isAtSeen(user.activeStatus)),
+    };
   });
 }
