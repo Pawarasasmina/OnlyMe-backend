@@ -116,6 +116,9 @@ messageSchema.index({ recipient: 1, readAt: 1, createdAt: -1 });
 messageSchema.index({ recipient: 1, deliveredAt: 1, _id: -1 });
 messageSchema.index({ replyTo: 1 });
 messageSchema.index({ directAccessWindow: 1, createdAt: 1 });
+// Expiry purges private content but must retain the message tombstone. Never
+// make this a TTL index, or MongoDB will delete the entire chat row.
+messageSchema.index({ expiresAt: 1 });
 messageSchema.index({ "sharedContent.contentType": 1, "sharedContent.contentId": 1, createdAt: -1 });
 
 export default mongoose.model("Message", messageSchema);

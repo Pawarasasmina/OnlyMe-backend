@@ -565,6 +565,11 @@ export const listMessages = asyncHandler(async (req, res) => {
     participant,
     messages: page.reverse().map((message) => {
       const payload = serializedMessage(message);
+      // Legacy purged records may predate the persisted timer field. They are
+      // still disappearing-message tombstones and must remain visible.
+      if (payload.disappearAfterSeconds === null && (message.contentPurgedAt || message.openedAt || message.expiresAt)) {
+        payload.disappearAfterSeconds = 0;
+      }
       return payload.disappearAfterSeconds !== null ? protectedMessage(payload) : payload;
     }),
     pageInfo: {
@@ -851,12 +856,22 @@ export const sendImageMessage = asyncHandler(async (req, res) => {
 export const openDisappearingMessage = asyncHandler(async (req, res) => {
   validId(req.params.messageId);
   const now = new Date();
-  let message = await Message.findOne({ _id: req.params.messageId, recipient: req.user._id, disappearAfterSeconds: { $in: [0, 3, 10, 30] }, contentPurgedAt: null, $nor: [{ expiresAt: { $lte: now } }] });
-  if (!message) throw new ApiError(404, "This disappearing message is no longer available");
-  if (!message.openedAt) {
-    message.openedAt = now;
-    message.expiresAt = new Date(now.getTime() + (message.disappearAfterSeconds === 0 ? 5 * 60 : message.disappearAfterSeconds) * 1000);
-    await message.save();
+  const baseFilter = { _id: req.params.messageId, recipient: req.user._id, contentPurgedAt: null, $nor: [{ expiresAt: { $lte: now } }] };
+  // Claim view-once content atomically. Only the first request can receive it,
+  // including across double taps, multiple devices, or concurrent clients.
+  let message = await Message.findOneAndUpdate(
+    { ...baseFilter, disappearAfterSeconds: 0, openedAt: null },
+    { $set: { openedAt: now, expiresAt: new Date(now.getTime() + 5 * 60 * 1000) } },
+    { new: true },
+  );
+  if (!message) {
+    message = await Message.findOne({ ...baseFilter, disappearAfterSeconds: { $in: [3, 10, 30] } });
+    if (!message) throw new ApiError(404, "This disappearing message is no longer available");
+    if (!message.openedAt) {
+      message.openedAt = now;
+      message.expiresAt = new Date(now.getTime() + message.disappearAfterSeconds * 1000);
+      await message.save();
+    }
   }
   await emitPrivateMessage(req.app.get("io"), message.sender, "message:disappearing-opened", { messageId: String(message._id), openedAt: message.openedAt, expiresAt: message.expiresAt });
   return sendResponse(res, 200, "Disappearing message opened", { message: serializedMessage(message) });
