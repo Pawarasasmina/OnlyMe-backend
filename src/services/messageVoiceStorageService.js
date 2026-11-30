@@ -18,12 +18,16 @@ export async function uploadMessageVoice({ buffer, senderId, folder = "", maxDur
       resource_type: "video",
       type: "authenticated",
       folder: folder || `atseen/messages/voice/${senderId}`,
-      allowed_formats: ["webm", "ogg", "mp4", "mp3", "wav"],
+      // iOS and Expo record AAC audio in an M4A container. Multer already
+      // validates its audio MIME type; Cloudinary must allow the matching
+      // container as well or it reports the misleading "Image file format
+      // m4a not allowed" error.
+      allowed_formats: ["webm", "ogg", "mp4", "m4a", "mp3", "wav", "aac"],
       context: { purpose, sender: String(senderId) },
     }, (error, result) => error ? reject(error) : resolve(result));
     stream.end(buffer);
-  }).catch((error) => {
-    throw new ApiError(502, error.message || "Voice-message upload failed");
+  }).catch(() => {
+    throw new ApiError(502, "Voice-message upload failed. Please try again");
   });
   if (!Number.isFinite(asset.duration) || asset.duration < 1 || asset.duration > maxDurationSeconds) {
     await cloudinary.uploader.destroy(asset.public_id, { resource_type: "video", type: "authenticated" }).catch(() => {});
