@@ -880,7 +880,9 @@ export const consumeDisappearingMessage = asyncHandler(async (req, res) => {
     openedAt: message.openedAt,
     expiresAt: message.expiresAt,
   });
-  return sendResponse(res, 200, "Disappearing message consumed", { messageId: String(message._id) });
+  return sendResponse(res, 200, "Disappearing message consumed", {
+    message: protectedMessage(serializedMessage(message)),
+  });
 });
 
 export const deleteMessage = asyncHandler(async (req, res) => {
