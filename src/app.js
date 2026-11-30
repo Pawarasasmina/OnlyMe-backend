@@ -92,7 +92,26 @@ app.use("/uploads", express.static(path.resolve("uploads"), {
 }));
 const rateLimitResponse = (_req, res) => res.status(429).json({ success: false, message: "Too many requests. Please wait a moment and try again.", data: {}, code: "RATE_LIMITED" });
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: env.apiRateLimit, skip: (req) => ["/api/health", "/api/messages", "/api/calls"].some((path) => req.originalUrl.startsWith(path)), standardHeaders: true, legacyHeaders: false, handler: rateLimitResponse, passOnStoreError: true }));
-app.use(["/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/forgot-password", "/api/auth/reset-password"], rateLimit({ windowMs: 15 * 60 * 1000, limit: env.authRateLimit, standardHeaders: true, legacyHeaders: false, handler: rateLimitResponse, passOnStoreError: true }));
+
+// Keep independent counters for each authentication flow. Sharing one counter
+// meant routine refreshes and registrations could lock a client out of login.
+// Successful login/register/refresh requests are not brute-force attempts, so
+// only failed requests consume those limits. Password recovery remains capped
+// on every request to prevent email abuse.
+const authLimiter = (options = {}) => rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: env.authRateLimit,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitResponse,
+  passOnStoreError: true,
+  ...options,
+});
+app.use("/api/auth/login", authLimiter({ skipSuccessfulRequests: true }));
+app.use("/api/auth/register", authLimiter({ skipSuccessfulRequests: true }));
+app.use("/api/auth/refresh", authLimiter({ skipSuccessfulRequests: true }));
+app.use("/api/auth/forgot-password", authLimiter());
+app.use("/api/auth/reset-password", authLimiter());
 
 app.use("/api", routes);
 app.use("/api/identity", manualBankRoutes);
