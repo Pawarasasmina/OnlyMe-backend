@@ -24,6 +24,7 @@ const messageSchema = new mongoose.Schema(
       celebrationTier: { type: String, default: "AUTO" },
       effectFamily: { type: String, default: "glass" },
       objectEffect: { type: String, default: "none" },
+      animationConfigured: { type: Boolean, default: false },
     },
     image: {
       assetId: { type: String, default: "" },
