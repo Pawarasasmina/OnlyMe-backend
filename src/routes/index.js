@@ -26,7 +26,9 @@ import adminOperationsRoutes from "./adminOperationsRoutes.js";
 import appealRoutes from "./appealRoutes.js";
 import adminSecurityRoutes from "./adminSecurityRoutes.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { authorize } from "../middleware/roleMiddleware.js";
 import { requireAdminTwoFactor } from "../middleware/adminTwoFactorMiddleware.js";
+import { getMyAdminAccess } from "../controllers/adminPermissionController.js";
 import uploadSafetyWebhookRoutes from "./uploadSafetyWebhookRoutes.js";
 import analyticsRoutes from "./analyticsRoutes.js";
 import wallRoutes from "./wallRoutes.js";
@@ -78,6 +80,10 @@ router.use("/creator", creatorRoutes);
 router.use("/content", contentRoutes);
 router.use("/content-entities", contentEntityRoutes);
 router.use("/admin/security", adminSecurityRoutes);
+// The shell needs the signed-in administrator's effective role policy before
+// it can decide which navigation to expose. This read-only self endpoint is
+// safe before 2FA enrollment; all actual admin tools remain below the 2FA gate.
+router.get("/admin/access/me", protect, authorize("admin"), getMyAdminAccess);
 router.use("/admin", protect, requireAdminTwoFactor);
 router.use("/admin/creator-verifications", adminVerificationRoutes);
 router.use("/admin/verified-creators", adminVerifiedCreatorRoutes);
