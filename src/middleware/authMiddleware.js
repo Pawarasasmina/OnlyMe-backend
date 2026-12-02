@@ -61,12 +61,16 @@ export const optionalProtect = asyncHandler(async (req, _res, next) => {
   try {
     decoded = jwt.verify(token, env.accessSecret);
   } catch {
-    throw new ApiError(401, "Invalid or expired authentication token");
+    // Optional authentication must never make a public route unavailable.
+    // Browsers can retain an expired HttpOnly access cookie until the session
+    // recovery request clears it. Treat that cookie as an anonymous request;
+    // routes that require an account use `protect` and still reject it.
+    return next();
   }
 
   const user = await User.findById(decoded.sub).select("+accountType");
-  if (!user) throw new ApiError(401, "User not found");
-  if ((decoded.authVersion || 0) !== (user.authVersion || 0)) throw new ApiError(401, "Please log in again");
+  if (!user) return next();
+  if ((decoded.authVersion || 0) !== (user.authVersion || 0)) return next();
   assertAccountAge(user);
   if (user.unsafeRestrictedUntil > new Date()) throw new ApiError(403, "Account temporarily restricted after repeated unsafe meet-up reports. Contact hello@atseen.com for review.", "MEETUP_SAFETY_RESTRICTED");
   if (user.status !== "active") throw new ApiError(403, "This account is suspended");

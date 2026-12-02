@@ -1,5 +1,25 @@
 import crypto from "node:crypto";
 import ApiError from "../utils/ApiError.js";
+
+const RICH_TEXT_COLORS = ["#ffffff", "#f6e85f", "#c7ff5f", "#6ecf97", "#9ccbff", "#b8a7ff", "#ff78b6", "#ff8a55", "#111820"];
+const MUTED_TEXT_COLORS = ["#9aa3ad", "#9b8f3a", "#6f8d44", "#4b8662", "#5d7896", "#675a9a", "#914870", "#9a5b3e", "#242b35"];
+const RICH_TEXT_ALLOWED_COLORS = new Set([...RICH_TEXT_COLORS, ...MUTED_TEXT_COLORS]);
+
+function richTextRanges(value, textLength) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 50) throw new ApiError(400, "Text formatting must contain up to 50 ranges");
+  return value.map((range) => {
+    const start = Number(range?.start); const end = Number(range?.end);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > textLength) throw new ApiError(400, "Text formatting range is invalid");
+    const item = { start, end };
+    for (const key of ["color", "backgroundColor"]) if (range?.[key] != null) { const color = String(range[key]).toLowerCase(); if (!RICH_TEXT_ALLOWED_COLORS.has(color)) throw new ApiError(400, "Text formatting color is unsupported"); item[key] = color; }
+    if (range?.bold === true) item.bold = true;
+    if (range?.italic === true) item.italic = true;
+    if (range?.size != null) { if (!["SMALL", "LARGE"].includes(range.size)) throw new ApiError(400, "Text formatting size is unsupported"); item.size = range.size; }
+    if (Object.keys(item).length === 2) throw new ApiError(400, "Text formatting range has no style");
+    return item;
+  });
+}
 import { BLOCK_TYPES, KIND_RULES, PLANET_MARKER_COLORS, PREMIUM_PRICE_PRESETS, PUBLICATION_KINDS, PUBLICATION_LIMITS, PUBLICATION_VISIBILITIES, SEEN_CATEGORIES, TEXT_BLOCK_TYPES } from "../constants/publicationConstants.js";
 
 const text = (value, max, name, required = false) => { const result = typeof value === "string" ? value.trim() : ""; if (required && !result) throw new ApiError(400, `${name} is required`); if (result.length > max) throw new ApiError(400, `${name} cannot exceed ${max} characters`); return result; };
@@ -64,7 +84,7 @@ export function normalizeBlocks(blocks = []) {
     if (!BLOCK_TYPES.includes(block.type)) throw new ApiError(400, "Unsupported block type");
     const id = text(block.id, 80, "Block ID") || crypto.randomUUID(); if (ids.has(id)) throw new ApiError(400, "Block IDs must be unique"); ids.add(id);
     const item = { id, type: block.type, order };
-    if (TEXT_BLOCK_TYPES.includes(block.type)) { item.text = text(block.text, PUBLICATION_LIMITS.chapterText, "Block text", true); textualCharacters += item.text.length; if (block.type === "HIGHLIGHT") { const color = String(block.metadata?.color || "ICE_BLUE").toUpperCase(); if (!PLANET_MARKER_COLORS.includes(color)) throw new ApiError(400, "Marker color must use one of the six brand colors"); item.metadata = { color }; } else if (block.type === "KEY_POINT" && block.metadata?.location) { item.metadata = { location: { label: text(block.metadata.location.label, PUBLICATION_LIMITS.blockLabel, "Location", true) } }; } }
+    if (TEXT_BLOCK_TYPES.includes(block.type)) { item.text = text(block.text, PUBLICATION_LIMITS.chapterText, "Block text", true); textualCharacters += item.text.length; if (block.type === "TEXT" && block.metadata?.richTextRanges != null) { const ranges = richTextRanges(block.metadata.richTextRanges, item.text.length); if (ranges.length) item.metadata = { richTextRanges: ranges }; } else if (block.type === "HIGHLIGHT") { const color = String(block.metadata?.color || "ICE_BLUE").toUpperCase(); if (!PLANET_MARKER_COLORS.includes(color)) throw new ApiError(400, "Marker color must use one of the six brand colors"); item.metadata = { color }; } else if (block.type === "KEY_POINT" && block.metadata?.location) { item.metadata = { location: { label: text(block.metadata.location.label, PUBLICATION_LIMITS.blockLabel, "Location", true) } }; } }
     if (block.type === "LINK") { item.url = safeUrl(block.url); item.label = text(block.label, PUBLICATION_LIMITS.blockLabel, "Link label", true); textualCharacters += item.label.length; }
     if (block.type === "LIST") {
       const rawItems = Array.isArray(block.metadata?.listItems) ? block.metadata.listItems : Array.isArray(block.metadata?.items) ? block.metadata.items : String(block.text || "").split("\n");
@@ -120,7 +140,7 @@ export function normalizeChapter(payload = {}) { return { title: text(payload.ti
 
 export function assertCompletePublication(publication, chapters) {
   const policy = derivedPublicationPolicy(publication.kind); const rules = KIND_RULES[publication.kind];
-  text(publication.title, PUBLICATION_LIMITS.title, "Title", true); text(publication.summary || publication.description, PUBLICATION_LIMITS.summary, "Description", true); if (!["WORLD", "PREMIUM_WORLD"].includes(publication.kind)) text(publication.category, PUBLICATION_LIMITS.category, "Category", true);
+  text(publication.title, PUBLICATION_LIMITS.title, "Title", true); text(publication.summary || publication.description, PUBLICATION_LIMITS.summary, "Description", publication.kind !== "SEEN"); if (!["WORLD", "PREMIUM_WORLD"].includes(publication.kind)) text(publication.category, PUBLICATION_LIMITS.category, "Category", true);
   if (publication.kind === "SEEN") { seenCategory(publication.category); visibility(publication.visibility); }
   const optionalSeenCover = publication.kind === "SEEN";
   if (!optionalSeenCover && !publication.coverMedia?.assetId) throw new ApiError(400, "A verified cover image is required");
@@ -130,13 +150,12 @@ export function assertCompletePublication(publication, chapters) {
   if (publication.kind === "SEEN") {
     const paid = publication.pricing?.mode === "ONE_TIME";
     if (paid && publication.visibility === "WORLD_MEMBERS") throw new ApiError(400, "World members audience is available only for Free Seens");
+    if (paid && chapters.some((chapter) => chapter.worldBonus)) throw new ApiError(400, "World-only chapters are available only in Free Seens");
     if (!paid && (publication.pricing?.mode !== "FREE" || publication.pricing?.starsAmount != null)) throw new ApiError(400, "Free Seens cannot charge Stars");
     if (paid && (!Number.isSafeInteger(publication.pricing?.starsAmount) || publication.pricing.starsAmount < 10)) throw new ApiError(400, "Paid Seen price must be at least 10 Stars");
-    const max = 5;
-    if (paid && chapters.length < 2) throw new ApiError(400, "A Paid Seen needs at least 2 chapters — one free preview and one locked chapter");
+    const max = paid ? 10 : 5;
     if (chapters.length > max) throw new ApiError(400, `${paid ? "Paid" : "Free"} Seen supports at most ${max} chapters`);
-    if (paid && !chapters[0]?.isPreview) throw new ApiError(400, "The first Paid Seen chapter must be the free preview");
-    if (paid && chapters.slice(1).some((chapter) => chapter.isPreview)) throw new ApiError(400, "Only the first Paid Seen chapter can be the free preview");
+    if (paid && previews < 1) throw new ApiError(400, "A Paid Seen must keep at least one free preview chapter");
     if (!paid && previews !== chapters.length) throw new ApiError(400, "Every Free Seen chapter must be public");
   }
   if (publication.kind === "WORLD") { if (publication.pricing?.mode !== "FREE" || publication.pricing?.starsAmount != null) throw new ApiError(400, "Free Worlds cannot charge Stars"); if (previews !== chapters.length) throw new ApiError(400, "Every free World chapter must be open"); }

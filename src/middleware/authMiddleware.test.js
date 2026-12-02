@@ -23,6 +23,26 @@ test("protect returns a 401 error for invalid tokens", async () => {
   assert.equal(error.message, "Invalid or expired authentication token");
 });
 
+test("optional authentication treats an invalid token as a guest", async () => {
+  const error = await new Promise(resolve => optionalProtect({
+    headers: { authorization: "Bearer invalid-token" },
+  }, {}, error => resolve(error || null)));
+
+  assert.equal(error, null);
+});
+
+test("optional authentication treats a revoked session as a guest", async () => {
+  const original = User.findById;
+  User.findById = () => ({ select: async () => ({ _id: "user", status: "active", authVersion: 2 }) });
+  try {
+    const token = jwt.sign({ sub: "user", authVersion: 1 }, env.accessSecret);
+    const error = await new Promise(resolve => optionalProtect({
+      headers: { authorization: `Bearer ${token}` },
+    }, {}, error => resolve(error || null)));
+    assert.equal(error, null);
+  } finally { User.findById = original; }
+});
+
 for (const middleware of [protect, optionalProtect]) {
   test(`${middleware === protect ? "protected" : "optional"} authentication blocks an existing minor session`, async () => {
     const original = User.findById;
