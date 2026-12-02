@@ -614,13 +614,18 @@ export const shareSeenAsStory = asyncHandler(async (req, res) => {
 });
 
 export const listStories = asyncHandler(async (req, res) => {
-  const exclusions = await getRecommendationExclusions();
+  const fastFeed = String(req.query.fast || "") === "1";
   const now = new Date();
-  const [follows, followsBack, blocks, hiddenStoryPreferences] = await Promise.all([
+  // These access inputs are independent. Fetching memberships only after the
+  // relationship batch added two remote-database waits to every Stories strip.
+  const [exclusions, follows, followsBack, blocks, hiddenStoryPreferences, memberships, unlockedWorlds] = await Promise.all([
+    getRecommendationExclusions(),
     ProfileRelationship.find({ actor: req.user._id, type: "FOLLOW" }).select("target").lean(),
     ProfileRelationship.find({ target: req.user._id, type: "FOLLOW" }).select("actor").lean(),
     UserBlock.find({ $or: [{ blocker: req.user._id }, { blocked: req.user._id }] }).select("blocker blocked").lean(),
     PublicationPreference.find({ user: req.user._id, type: "HIDDEN_STORY_CREATOR" }).select("creator").lean(),
+    PremiumMembership.find({ user: req.user._id, status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] }, currentPeriodEnd: { $gt: now } }).select("creator").lean(),
+    WorldEntitlement.find({ user: req.user._id, status: "ACTIVE" }).select("creator publication").populate({ path: "publication", match: { kind: "WORLD" }, select: "_id" }).lean(),
   ]);
   const viewerId = String(req.user._id);
   const blockedIds = new Set(blocks.map((item) => (String(item.blocker) === viewerId ? String(item.blocked) : String(item.blocker))));
@@ -630,8 +635,6 @@ export const listStories = asyncHandler(async (req, res) => {
   const followedSet = new Set(followedIds.map(String));
   const followsBackIds = new Set(followsBack.map((item) => String(item.actor)));
   const closeCircleIds = followedIds.filter((id) => followsBackIds.has(String(id)));
-  const memberships = await PremiumMembership.find({ user: req.user._id, status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] }, currentPeriodEnd: { $gt: now } }).select("creator").lean();
-  const unlockedWorlds = await WorldEntitlement.find({ user: req.user._id, status: "ACTIVE" }).select("creator publication").populate({ path: "publication", match: { kind: "WORLD" }, select: "_id" }).lean();
   const creatorFilter = {
     creator: { $nin: [...blockedIds] },
     $or: [
@@ -643,14 +646,27 @@ export const listStories = asyncHandler(async (req, res) => {
       { audience: "world", creator: { $in: [...memberships, ...unlockedWorlds.filter((item) => item.publication)].map((item) => item.creator) } },
     ],
   };
-  const rawStories = await Story.find({ _id: { $nin: [...exclusions.items] }, expiresAt: { $gt: now }, ...creatorFilter }).sort({ createdAt: 1 }).populate("creator", "name username avatar isVerified role creatorApprovalStatus status activeStatus lastSeenAt").populate({ path: "sourceSeen", populate: [{ path: "creator", select: "name username avatar isVerified" }, { path: "series", select: "name" }] }).lean();
+  const statusUsersPromise = User.find({
+    _id: { $nin: [req.user._id, ...[...blockedIds].filter((id) => mongoose.isValidObjectId(id))] },
+    role: { $in: ["fan", "creator"] },
+    status: "active",
+    "activeStatus.isActive": true,
+    $or: [
+      { "activeStatus.expiresAt": { $gt: now } },
+      { "activeStatus.expiresAt": null },
+    ],
+  }).select("name username avatar isVerified role activeStatus lastSeenAt").limit(80).lean();
+  const [rawStories, statusUsers] = await Promise.all([
+    Story.find({ _id: { $nin: [...exclusions.items] }, expiresAt: { $gt: now }, ...creatorFilter }).sort({ createdAt: 1 }).populate("creator", "name username avatar isVerified role creatorApprovalStatus status activeStatus lastSeenAt").populate({ path: "sourceSeen", populate: [{ path: "creator", select: "name username avatar isVerified" }, { path: "series", select: "name" }] }).lean(),
+    statusUsersPromise,
+  ]);
   const stories = await filterExcludedStorySources(rawStories.filter(story => story.creator && story.creator.status === "active"), exclusions);
   await resolveStorySources(stories, req.user._id);
   const storyIds = stories.map((item) => item._id);
   const engagements = await StoryEngagement.find({ fan: req.user._id, story: { $in: storyIds } }).lean();
   const byStory = new Map(engagements.map((item) => [String(item.story), item]));
   const ownStoryIds = stories.filter((story) => String(story.creator?._id) === String(req.user._id)).map((story) => story._id);
-  const [creatorEngagements, ownProfileMediaStoryKeys, ownReplyCounts] = await Promise.all([
+  const [creatorEngagements, ownProfileMediaStoryKeys, ownReplyCounts] = fastFeed ? [[], new Set(), []] : await Promise.all([
     StoryEngagement.find({ story: { $in: ownStoryIds } }).populate("fan", "name username avatar").sort({ updatedAt: -1 }).lean(),
     profileMediaSourceKeysFor({ sourceIds: ownStoryIds, sourceType: "story", userId: req.user._id }),
     ownStoryIds.length ? Message.aggregate([
@@ -710,17 +726,6 @@ export const listStories = asyncHandler(async (req, res) => {
     group.latestActivityAt = new Date(Math.max(recentTime([group.latestActivityAt, story.createdAt, statusActivityTime(story.creator.activeStatus), story.creator.lastSeenAt]))).toISOString();
   }
 
-  const statusUsers = await User.find({
-    _id: { $nin: [req.user._id, ...[...blockedIds].filter((id) => mongoose.isValidObjectId(id))] },
-    role: { $in: ["fan", "creator"] },
-    status: "active",
-    "activeStatus.isActive": true,
-    $or: [
-      { "activeStatus.expiresAt": { $gt: now } },
-      { "activeStatus.expiresAt": null },
-    ],
-  }).select("name username avatar isVerified role activeStatus lastSeenAt").limit(80).lean();
-
   for (const person of statusUsers) {
     const personId = String(person._id);
     const activeStatus = serializeStoryStripStatus(person.activeStatus);
@@ -755,7 +760,9 @@ export const listStories = asyncHandler(async (req, res) => {
       || recentTime([right.latestActivityAt]) - recentTime([left.latestActivityAt])
       || recentTime([right.latestStoryAt]) - recentTime([left.latestStoryAt]))
     .map(({ followed: _followed, latestActivityAt: _latestActivityAt, latestStoryAt: _latestStoryAt, ...item }) => item);
-  const personalizedStories = await personalizeCandidates({ items: rankedStoryGroups, req, surface: "STORIES" });
+  const personalizedStories = fastFeed
+    ? { items: rankedStoryGroups, recommendation: null }
+    : await personalizeCandidates({ items: rankedStoryGroups, req, surface: "STORIES" });
   const orderedStoryGroups = personalizedStories.items
     .map((item, personalizedIndex) => ({ item, personalizedIndex }))
     .sort((left, right) => Number(Boolean(right.item.hasUnseenStories)) - Number(Boolean(left.item.hasUnseenStories))
