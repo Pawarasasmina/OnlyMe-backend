@@ -22,11 +22,42 @@ import { effectiveAdminRole } from "../middleware/adminPermissionMiddleware.js";
 import { CURRENT_ACCOUNT_FILTER } from "../constants/currentAccountScope.js";
 import { applyResolvedCaseStrike } from "../services/moderationEnforcementService.js";
 
-export const getAdminDashboard = asyncHandler(async (_req, res) => {
+export const getAdminDashboard = asyncHandler(async (req, res) => {
+  const now = new Date();
+
+  // Finance does not need the expensive content and moderation-wide scan used
+  // by the main administration dashboard. Keeping this role-specific response
+  // small also prevents the browser's API timeout from turning a valid Finance
+  // login into an apparently broken dashboard.
+  if (effectiveAdminRole(req.user) === "FINANCE") {
+    const platformUserFilter = { ...CURRENT_ACCOUNT_FILTER };
+    const [totalUsers, fans, creators, admins, activeUsers, pendingCreators, activeSubscriptions, activePremiumMemberships, accountTypeRows] = await Promise.all([
+      User.countDocuments(platformUserFilter),
+      User.countDocuments({ ...platformUserFilter, role: { $in: ["fan", "creator"] }, creatorApprovalStatus: { $ne: "approved" } }),
+      User.countDocuments({ ...platformUserFilter, role: { $in: ["fan", "creator"] }, creatorApprovalStatus: "approved" }),
+      User.countDocuments({ ...platformUserFilter, role: "admin" }),
+      User.countDocuments({ ...platformUserFilter, status: "active" }),
+      User.countDocuments({ ...platformUserFilter, role: { $in: ["fan", "creator"] }, creatorApprovalStatus: "pending" }),
+      Subscription.countDocuments({ status: "active", $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }),
+      PremiumMembership.countDocuments({ status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] }, currentPeriodEnd: { $gt: now } }),
+      User.aggregate([{ $match: CURRENT_ACCOUNT_FILTER }, { $group: { _id: { $ifNull: ["$accountType", "SEED"] }, count: { $sum: 1 } } }]),
+    ]);
+
+    return sendResponse(res, 200, "Finance dashboard fetched", {
+      stats: {
+        scope: "FINANCE_CURRENT_ACCOUNTS",
+        generatedAt: now,
+        totalUsers, fans, creators, admins, activeUsers, pendingCreators,
+        activeSubscriptions: activeSubscriptions + activePremiumMemberships,
+        subscriptionBreakdown: { legacy: activeSubscriptions, premium: activePremiumMemberships },
+        accountTypes: Object.fromEntries(accountTypeRows.map((row) => [row._id, row.count])),
+      },
+    });
+  }
+
   const platformUserIds = await User.distinct("_id", CURRENT_ACCOUNT_FILTER);
   const platformUserFilter = { ...CURRENT_ACCOUNT_FILTER, _id: { $in: platformUserIds } };
   const creatorFilter = { $in: platformUserIds };
-  const now = new Date();
   const [totalUsers, fans, creators, admins, activeUsers, pendingCreators, legacyPublished, publicationsPublished, feedPostsPublished, wallPostsPublished, storiesPublished, legacyDrafts, publicationDrafts, feedPostDrafts, legacySubscriptions, premiumMemberships, accountTypeRows] =
     await Promise.all([
       User.countDocuments(platformUserFilter),
