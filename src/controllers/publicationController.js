@@ -805,8 +805,14 @@ export const removeMedia = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, `${purpose.toLowerCase()} media removed`, { publication: { id: updated._id, statusVersion: updated.statusVersion, draftVersion: updated.draftVersion } });
 });
 export const listPublishedSeens = asyncHandler(async (req, res) => {
-  const exclusions = await getRecommendationExclusions();
+  // Start global moderation lookup immediately; it is independent of the
+  // viewer-specific audience/block checks assembled below.
+  const exclusionsPromise = getRecommendationExclusions();
   const paging = page(req);
+  // The scrolling web feed needs the card/chapter payload immediately. Rich
+  // recommendation decorations are useful elsewhere but must not hold first
+  // paint behind several additional database rounds.
+  const fastFeed = String(req.query.fast || "") === "1";
   const filter = { kind: "SEEN", status: { $in: ["PUBLISHED", "CHANGES_REQUESTED"] }, publishedSnapshot: { $exists: true } };
   const requestedCategory = String(req.query.category || "").trim();
   if (requestedCategory) {
@@ -828,12 +834,21 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
   // Feed/discovery placement must reflect the version readers actually receive,
   // not an unpublished creator revision that may currently be in progress.
   if (!req.query.creator) filter["publishedSnapshot.metadata.pricing.mode"] = "FREE";
-  Object.assign(filter, await seenVisibilityFilter(req.user || null, candidateCreatorIds));
+  const visibilityPromise = seenVisibilityFilter(req.user || null, candidateCreatorIds);
+  const blocksPromise = req.user?._id
+    ? UserBlock.find({ $or: [{ blocker: req.user._id }, { blocked: req.user._id }] }).select("blocker blocked").lean()
+    : Promise.resolve([]);
+  const preferencesPromise = req.user?._id
+    ? PublicationPreference.find({ user: req.user._id, type: { $in: ["HIDDEN_SEEN", "MUTED_CREATOR"] } }).select("publication creator type").lean()
+    : Promise.resolve([]);
+  const [exclusions, visibilityFilter, blocks, preferences] = await Promise.all([
+    exclusionsPromise,
+    visibilityPromise,
+    blocksPromise,
+    preferencesPromise,
+  ]);
+  Object.assign(filter, visibilityFilter);
   if (req.user?._id) {
-    const [blocks, preferences] = await Promise.all([
-      UserBlock.find({ $or: [{ blocker: req.user._id }, { blocked: req.user._id }] }).select("blocker blocked").lean(),
-      PublicationPreference.find({ user: req.user._id, type: { $in: ["HIDDEN_SEEN", "MUTED_CREATOR"] } }).select("publication creator type").lean(),
-    ]);
     const blockedCreatorIds = blocks.map((block) => String(block.blocker) === String(req.user._id) ? block.blocked : block.blocker);
     const mutedCreatorIds = preferences.filter((item) => item.type === "MUTED_CREATOR" && item.creator).map((item) => item.creator);
     const hiddenPublicationIds = preferences.filter((item) => item.type === "HIDDEN_SEEN" && item.publication).map((item) => item.publication);
@@ -848,21 +863,30 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
   if (!req.query.creator) {
     filter.$and = [...(filter.$and || []), { _id: { $nin: [...exclusions.items] }, creator: { $nin: [...exclusions.accounts] } }];
   }
-  const recommendationConfig = req.user?._id && !req.query.creator ? await getActiveRecommendationConfig() : null;
-  const candidateLimit = recommendationConfig ? recommendationConfig.config.rules.candidateLimit : paging.limit;
+  const recommendationConfig = !fastFeed && req.user?._id && !req.query.creator ? await getActiveRecommendationConfig() : null;
+  // The configured recommendation pool can be much larger than a feed page.
+  // Every candidate below is enriched with chapters, signed media, reactions,
+  // comments, memberships and paid-Seen links, so loading the full pool blocks
+  // the mobile feed before its first card can render. Two pages (with a small
+  // floor) preserve enough ranking variety without doing unbounded first-load
+  // work.
+  const configuredCandidateLimit = recommendationConfig?.config.rules.candidateLimit || paging.limit;
+  const candidateLimit = recommendationConfig
+    ? Math.min(configuredCandidateLimit, Math.max(24, paging.limit * 2))
+    : paging.limit;
   const items = await Publication.find(filter).sort({ publishedAt: -1, _id: -1 }).skip(recommendationConfig ? 0 : (paging.page - 1) * paging.limit).limit(candidateLimit).populate("creator", "name username avatar isVerified activeStatus").populate("series", "name").lean();
-  await attachEntityMetadata(items, req.user || null);
+  if (!fastFeed) await attachEntityMetadata(items, req.user || null);
   const publicationIds = items.map((item) => item._id);
   const creatorIds = [...new Set(items.map((item) => String(item.creator?._id || item.creator)).filter(Boolean))];
   const [engagementRows, reactionRows, reactionPreviewRows, viewerRows, profileRows, commentRows, premiumWorldRows, activeMembershipRows] = await Promise.all([
     publicationIds.length ? SeenEngagement.aggregate([{ $match: { publication: { $in: publicationIds } } }, { $group: { _id: { publication: "$publication", type: "$type" }, count: { $sum: 1 } } }]) : [],
     publicationIds.length ? SeenEngagement.aggregate([{ $match: { publication: { $in: publicationIds }, type: "REACTION" } }, { $group: { _id: { publication: "$publication", reaction: { $ifNull: ["$reaction", "LIKE"] } }, count: { $sum: 1 } } }]) : [],
-    publicationIds.length ? SeenEngagement.find({ publication: { $in: publicationIds }, type: "REACTION", actorAccountType: { $ne: "TEST" } }).sort({ updatedAt: -1, _id: -1 }).populate("user", "name username avatar isVerified").lean() : [],
+    !fastFeed && publicationIds.length ? SeenEngagement.find({ publication: { $in: publicationIds }, type: "REACTION", actorAccountType: { $ne: "TEST" } }).sort({ updatedAt: -1, _id: -1 }).populate("user", "name username avatar isVerified").lean() : [],
     req.user?._id && publicationIds.length ? SeenEngagement.find({ publication: { $in: publicationIds }, user: req.user._id, type: { $in: ["REACTION", "SHARE", "SAVE"] } }).lean() : [],
-    creatorIds.length ? CreatorProfile.find({ user: { $in: creatorIds } }).select("user city country orbitStatus").lean() : [],
-    publicationIds.length ? SeenEngagement.find({ publication: { $in: publicationIds }, type: "COMMENT" }).sort({ createdAt: -1 }).limit(100).populate("user", "name username avatar").lean() : [],
-    creatorIds.length ? Publication.find({ creator: { $in: creatorIds }, kind: "PREMIUM_WORLD", status: { $in: ["PUBLISHED", "CHANGES_REQUESTED"] }, publishedSnapshot: { $exists: true } }).select("creator title pricing firstMonthOfferEnabled includedExperienceIds publishedSnapshot.metadata.title publishedSnapshot.metadata.pricing publishedSnapshot.metadata.firstMonthOfferEnabled publishedSnapshot.metadata.includedExperienceIds").lean() : [],
-    req.user?._id && creatorIds.length ? PremiumMembership.find({ user: req.user._id, creator: { $in: creatorIds }, status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] }, currentPeriodEnd: { $gt: new Date() } }).select("creator").lean() : [],
+    !fastFeed && creatorIds.length ? CreatorProfile.find({ user: { $in: creatorIds } }).select("user city country orbitStatus").lean() : [],
+    !fastFeed && publicationIds.length ? SeenEngagement.find({ publication: { $in: publicationIds }, type: "COMMENT" }).sort({ createdAt: -1 }).limit(100).populate("user", "name username avatar").lean() : [],
+    !fastFeed && creatorIds.length ? Publication.find({ creator: { $in: creatorIds }, kind: "PREMIUM_WORLD", status: { $in: ["PUBLISHED", "CHANGES_REQUESTED"] }, publishedSnapshot: { $exists: true } }).select("creator title pricing firstMonthOfferEnabled includedExperienceIds publishedSnapshot.metadata.title publishedSnapshot.metadata.pricing publishedSnapshot.metadata.firstMonthOfferEnabled publishedSnapshot.metadata.includedExperienceIds").lean() : [],
+    !fastFeed && req.user?._id && creatorIds.length ? PremiumMembership.find({ user: req.user._id, creator: { $in: creatorIds }, status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] }, currentPeriodEnd: { $gt: new Date() } }).select("creator").lean() : [],
   ]);
   const premiumWorldByCreator = new Map(premiumWorldRows.map((world) => [String(world.creator), world]));
   const activeWorldCreators = new Set(activeMembershipRows.map((membership) => String(membership.creator)));
@@ -966,7 +990,7 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
   }
   const personalized = recommendationConfig ? await personalizeCandidates({ items: itemsWithEngagement, req, surface: "SEEN" }) : { items: itemsWithEngagement, recommendation: null };
   let renderedItems = personalized.items.slice(0, paging.limit);
-  if (!req.query.creator && renderedItems.length) {
+  if (!fastFeed && !req.query.creator && renderedItems.length) {
     const paidRows = await Publication.find({
       _id: { $nin: [...exclusions.items] },
       creator: { $in: creatorIds },
