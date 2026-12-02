@@ -20,3 +20,11 @@ test("safe methods and bearer-authenticated service requests remain supported", 
   assert.equal(await run({ method: "GET" }), null);
   assert.equal(await run({ headers: { Authorization: "Bearer service-token" } }), null);
 });
+
+test("native cookie requests require the custom header and no browser metadata", async () => {
+  assert.equal(await run({ headers: { "X-Requested-With": "XMLHttpRequest" } }), null);
+  assert.equal((await run({ headers: { "X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "cross-site" } })).code, "CSRF_CHECK_FAILED");
+  assert.equal((await run({ headers: { Origin: "null", "X-Requested-With": "XMLHttpRequest" } })).code, "CSRF_CHECK_FAILED");
+  assert.equal((await run({ cookies: { refreshToken: "secret" } })).code, "CSRF_CHECK_FAILED");
+  assert.equal(await run({ cookies: { refreshToken: "secret" }, headers: { "X-Requested-With": "XMLHttpRequest" } }), null);
+});
