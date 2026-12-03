@@ -361,6 +361,7 @@ export const updateWorldManagement = asyncHandler(async (req, res) => {
     updates.directAccessIncludedReplies = replies;
   }
   if (Object.hasOwn(req.body, "allowDownload")) updates.allowDownload = req.body.allowDownload === true;
+  if (Object.hasOwn(req.body, "captionsEnabled")) updates.captionsEnabled = req.body.captionsEnabled !== false;
   if (Object.hasOwn(req.body, "includedInWorld")) {
     updates.includedInWorld = req.body.includedInWorld === true;
     if (publication.kind !== "EXPERIENCE") throw new ApiError(400, "Only Experiences can be included in a Premium World");
@@ -388,7 +389,7 @@ export const updateWorldManagement = asyncHandler(async (req, res) => {
   publication.statusVersion += 1;
   const snapshotUpdates = { ...updates };
   if (planetFaceEmoji) snapshotUpdates.planet = { ...(publication.planet?.toObject?.() || publication.planet || {}), faceEmoji: planetFaceEmoji, emoji: publication.planet?.emoji || "🪐" };
-  if (updates.title || updates.description || Object.hasOwn(updates, "ownerWelcomeNote") || updates.pricing || planetFaceEmoji || Object.hasOwn(updates, "commentsEnabled") || Object.hasOwn(updates, "firstMonthOfferEnabled") || Object.hasOwn(updates, "directAccessIncluded") || Object.hasOwn(updates, "directAccessIncludedReplies") || Object.hasOwn(updates, "allowDownload") || Object.hasOwn(updates, "includedInWorld") || Object.hasOwn(updates, "taggedPeople")) updateSnapshotMetadata(publication, snapshotUpdates);
+  if (updates.title || updates.description || Object.hasOwn(updates, "ownerWelcomeNote") || updates.pricing || planetFaceEmoji || Object.hasOwn(updates, "commentsEnabled") || Object.hasOwn(updates, "firstMonthOfferEnabled") || Object.hasOwn(updates, "directAccessIncluded") || Object.hasOwn(updates, "directAccessIncludedReplies") || Object.hasOwn(updates, "allowDownload") || Object.hasOwn(updates, "captionsEnabled") || Object.hasOwn(updates, "includedInWorld") || Object.hasOwn(updates, "taggedPeople")) updateSnapshotMetadata(publication, snapshotUpdates);
   await publication.save();
   if (Object.hasOwn(updates, "includedInWorld")) await syncExperienceWithPremiumWorld(req.user._id, publication._id, updates.includedInWorld, premiumWorld);
   await attachEntityMetadata(publication, req.user);
