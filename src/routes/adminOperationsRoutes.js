@@ -7,6 +7,7 @@ import { acknowledgeUnifiedReport, actionUnifiedReport, createLegalHold, exportH
 import { exportContentHistory, exportUserPackage } from "../controllers/adminExportController.js";
 import { listMembershipWorlds, getWorldMemberships, adminCancelMembership, adminRefundMembershipPayment } from "../controllers/adminWorldMembershipController.js";
 import { adminFinancialMutationLimit } from "../middleware/financialRateLimit.js";
+import { createOffPlatformRule, listOffPlatformRules, testOffPlatformText, updateOffPlatformRule } from "../controllers/offPlatformRuleController.js";
 import { getMonitoringStatus } from "../controllers/monitoringController.js";
 
 const router = Router();
@@ -25,6 +26,11 @@ router.get("/alert-settings", requireAdminPermission("governance.view"), getAler
 router.put("/alert-settings", requireAdminPermission("governance.manage"), updateAlertSettings);
 router.post("/alert-settings/test", requireAdminPermission("governance.manage"), testAlertChannel);
 router.get("/users/:id/investigation", requireAdminPermission("users.view"), getAdminUserDetail);
+// B1: off-platform payment filter blocklist
+router.get("/off-platform-rules", requireAdminPermission("moderation.view"), listOffPlatformRules);
+router.post("/off-platform-rules", requireAdminPermission("moderation.manage"), createOffPlatformRule);
+router.patch("/off-platform-rules/:id", requireAdminPermission("moderation.manage"), updateOffPlatformRule);
+router.post("/off-platform-rules/test", requireAdminPermission("moderation.view"), testOffPlatformText);
 router.post("/users/:id/enforce", requireAdminPermission("users.manage"), enforceUser);
 router.get("/audit-log", requireAdminPermission("governance.view"), listAuditEvents);
 router.get("/governance/targets", requireAdminPermission("governance.view"), searchGovernanceTargets);
