@@ -22,6 +22,7 @@ import { uploadGiftImage } from "../middleware/uploadMiddleware.js";
 import { getWelcomeEmailTemplate, updateWelcomeEmailTemplate } from "../controllers/adminEmailTemplateController.js";
 import { activateRecommendationConfig, createRecommendationDraft, getRecommendationSettings, resetRecommendationConfig } from "../controllers/adminRecommendationController.js";
 import { requireAdminPermission, requireAdminRole } from "../middleware/adminPermissionMiddleware.js";
+import { denyReadOnlyAdmin } from "../middleware/readOnlyAdminMiddleware.js";
 import { getAdminRolePolicies, getMyAdminAccess, updateAdminRolePolicy } from "../controllers/adminPermissionController.js";
 import { createAdminStaff, deleteTestAdminStaff, listAdminStaff, resetAdminPassword, updateAdminStaff, updateRoleTwoFactor, updateStaffTwoFactor } from "../controllers/adminStaffController.js";
 import { cancelCreatorAnnouncement, createCreatorAnnouncement, getCreatorAnnouncement, getCreatorAnnouncementOptions, listCreatorAnnouncements, previewCreatorAnnouncementAudience } from "../controllers/adminCreatorAnnouncementController.js";
@@ -32,6 +33,7 @@ const userReportScope = (req, _res, next) => { req.reportScopes = ["PROFILE", "P
 const postReportScope = (req, _res, next) => { req.reportScopes = ["FEED_POST", "COMMENT", "SEEN", "CHAPTER", "WORLD", "STORY", "GIFT", "DIRECT_ACCESS"]; next(); };
 
 router.use(protect, authorize("admin"));
+router.use(["/staff", "/access/roles"], denyReadOnlyAdmin); // B16: no staff page for read-only admins
 router.get("/access/me", getMyAdminAccess);
 router.get("/access/roles", requireAdminRole("MAIN_ADMIN"), getAdminRolePolicies);
 router.put("/access/roles/:role", requireAdminRole("MAIN_ADMIN"), updateAdminRolePolicy);

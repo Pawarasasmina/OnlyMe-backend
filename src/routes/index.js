@@ -28,6 +28,7 @@ import adminSecurityRoutes from "./adminSecurityRoutes.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { authorize } from "../middleware/roleMiddleware.js";
 import { requireAdminTwoFactor } from "../middleware/adminTwoFactorMiddleware.js";
+import { maskPersonalDataForReadOnlyAdmin } from "../middleware/readOnlyAdminMiddleware.js";
 import { getMyAdminAccess } from "../controllers/adminPermissionController.js";
 import uploadSafetyWebhookRoutes from "./uploadSafetyWebhookRoutes.js";
 import analyticsRoutes from "./analyticsRoutes.js";
@@ -84,7 +85,7 @@ router.use("/admin/security", adminSecurityRoutes);
 // it can decide which navigation to expose. This read-only self endpoint is
 // safe before 2FA enrollment; all actual admin tools remain below the 2FA gate.
 router.get("/admin/access/me", protect, authorize("admin"), getMyAdminAccess);
-router.use("/admin", protect, requireAdminTwoFactor);
+router.use("/admin", protect, requireAdminTwoFactor, maskPersonalDataForReadOnlyAdmin); // B16: read-only admins get masked emails/phones
 router.use("/admin/creator-verifications", adminVerificationRoutes);
 router.use("/admin/verified-creators", adminVerifiedCreatorRoutes);
 router.use("/admin/publication-moderation", adminPublicationRoutes);
