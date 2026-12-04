@@ -34,6 +34,7 @@ import {
 } from "../validators/profileValidator.js";
 import { normalizePhone } from "../validators/authValidator.js";
 import { protectVerifiedHandle, requireUsernameAvailable, usernameConflict } from "../services/usernameProtectionService.js";
+import { screenOffPlatform } from "../services/offPlatformFilterService.js";
 
 const profileModels = {
   admin: AdminProfile,
@@ -645,6 +646,7 @@ export const updateMyProfile = asyncHandler(async (req, res) => {
 
   const user = await User.findById(req.user._id);
   const updatedProfile = await ensureRoleProfile(user);
+  if (typeof req.body.bio === "string" && req.body.bio.trim()) void screenOffPlatform({ user: req.user, text: req.body.bio, scope: "PROFILE", surface: "profile bio" }); // B1
 
   return sendResponse(res, 200, "Profile updated", serializeOwnProfile(user, updatedProfile));
 });

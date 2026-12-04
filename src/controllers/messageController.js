@@ -736,6 +736,7 @@ export const sendMessage = asyncHandler(async (req, res) => {
   }
   let directAccessWindow = directAccess?.window || null;
   if (createdNow) directAccessWindow = await settleDirectAccessReply(directAccess, req.user);
+  if (createdNow) void screenOffPlatform({ user: req.user, text: body, scope: "MESSAGE", surface: "direct message", target: { message: created._id } }); // B1
   emitDirectAccessUpdate(req, directAccessWindow);
   if (replyTo) await created.populate("replyTo", "sender body deletedAt");
   const payload = serializedMessage(created);
@@ -1021,6 +1022,7 @@ export const forwardMessage = asyncHandler(async (req, res) => {
 });
 
 import { normalizeReportReason } from "../constants/reportConstants.js";
+import { screenOffPlatform } from "../services/offPlatformFilterService.js";
 function reportInput(req) {
   const reason = normalizeReportReason(req.body.reason, "");
   const details = String(req.body.details || "").trim();
