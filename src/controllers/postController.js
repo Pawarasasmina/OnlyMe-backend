@@ -8,6 +8,7 @@ import { assertWallEditAllowed, canEditWallNote, wallEditDeadline, wallNoteVersi
 import { canReadWallNote, publicWallModerationFilter } from "../services/wallModerationAccess.js";
 import { wallViewCount } from "../services/wallViewCount.js";
 import { assertNotExactWallCopy, cleanupWallFiles, creationKey, reserveWallCreation, validateWallCreation, validateWallPublishingText, findRecentWallCopy, queueWallCopyReview, registerWallEdit, wallFingerprint } from "../services/wallCreationService.js";
+import { checkBuySellRules, queueBuySellReview } from "../services/buySellRulesService.js";
 import { wallActiveExpression, wallClosedReason, wallBumpExpression, wallCanBump, wallExpiresAt, wallLifetimeDays, wallNeedsExpiryPrompt, wallPromptKind, wallLifecycleStatus } from "../services/wallLifecycleService.js";
 import { prepareWallVoiceTranscript } from "../services/transcriptionService.js";
 import { isRequestWallPost, wallResolutionTarget } from "../services/wallResolutionService.js";
@@ -473,7 +474,7 @@ async function createPostRecord({ imageFiles = [], req, status, voiceFile = null
     creationKey: status === "published" ? req.wallCreationKey : undefined,
     creationFingerprint: status === "published" ? req.wallFingerprint : undefined,
     moderationStatus: req.wallCopyEvidence ? "PENDING_REVIEW" : "CLEAR",
-    moderationReason: req.wallCopyEvidence ? "RECENT_COPY" : "",
+    moderationReason: req.wallCopyEvidence ? (req.wallCopyEvidence.buySellRules ? "BUY_SELL_RULES" : "RECENT_COPY") : "",
     moderationEvidence: req.wallCopyEvidence || null,
     rightNow: req.body.rightNow === true || req.body.rightNow === "true",
     postType: cleanString(req.body.postType, 40),
@@ -723,7 +724,7 @@ export const createFeedPost = asyncHandler(async (req, res) => {
     if (previous) {
       if (previous.creationFingerprint !== req.wallFingerprint) throw new ApiError(409, "This request key was used for a different note");
       if (previous.deletedAt || previous.status !== "published") throw new ApiError(409, "This note was already published and later removed");
-      if (previous.moderationStatus === "PENDING_REVIEW") await queueWallCopyReview(previous, previous.moderationEvidence);
+      if (previous.moderationStatus === "PENDING_REVIEW") await (previous.moderationEvidence?.buySellRules ? queueBuySellReview : queueWallCopyReview)(previous, previous.moderationEvidence);
       await populatePostForResponse(previous);
       return sendResponse(res, 200, "Note already published", { post: serializePost(previous, req.user) });
     }
@@ -734,9 +735,10 @@ export const createFeedPost = asyncHandler(async (req, res) => {
     release = await reserveWallCreation(req.user._id, content, req.wallCreationKey, new Date(), { user: req.user, postType: req.body.postType, postId: req.wallPostId });
     req.wallCopyEvidence = await findRecentWallCopy(req.user._id, content);
     assertNotExactWallCopy(req.wallCopyEvidence);
+    if (!req.wallCopyEvidence) req.wallCopyEvidence = await checkBuySellRules({ userId: req.user._id, postType: cleanString(req.body.postType, 40), text: content, price: req.body.price });
     const post = await createPostRecord({ imageFiles: files.media || [], req, status: "published", voiceFile: files.voice?.[0] || null });
     published = true;
-    if (req.wallCopyEvidence) await queueWallCopyReview(post, req.wallCopyEvidence);
+    if (req.wallCopyEvidence) await (req.wallCopyEvidence.buySellRules ? queueBuySellReview : queueWallCopyReview)(post, req.wallCopyEvidence);
     await recordChecklistEvent(req.user._id, "createdFirstPost").catch(() => {});
     await attachEntityMetadata(post, req.user || null);
     return sendResponse(res, req.wallCopyEvidence ? 202 : 201, req.wallCopyEvidence ? "Note submitted for review" : "Post published", { post: serializePost(post, req.user) });
@@ -858,7 +860,8 @@ const updateFeedPostInternal = async (req, res) => {
     validateWallCreation({ ...req.body, text, postType: post.postType, location: post.location, countryCode: post.countryCode, price: post.price, rightNow: post.rightNow, voiceTranscript: media.filter(item => item.type === "audio").map(item => item.transcript || "").join(" ") }, { media: media.filter(item => item.type === "image"), voice: media.filter(item => item.type === "audio") }, req.user);
     if (publishing || previousPost.text !== text || req.body.retainedMedia != null || req.files?.voice?.length) copyEvidence = await findRecentWallCopy(req.user._id, content);
     assertNotExactWallCopy(copyEvidence);
-    if (copyEvidence) { post.moderationStatus = "PENDING_REVIEW"; post.moderationReason = "RECENT_COPY"; post.moderationEvidence = copyEvidence; post.visibility = "private"; }
+    if (!copyEvidence && (publishing || previousPost.text !== text || previousPost.price !== post.price || previousPost.postType !== post.postType)) copyEvidence = await checkBuySellRules({ userId: req.user._id, postType: post.postType, text: content, price: post.price });
+    if (copyEvidence) { post.moderationStatus = "PENDING_REVIEW"; post.moderationReason = copyEvidence.buySellRules ? "BUY_SELL_RULES" : "RECENT_COPY"; post.moderationEvidence = copyEvidence; post.visibility = "private"; }
   }
   if (publishing) {
     const media = post.media || [];
@@ -894,7 +897,7 @@ const updateFeedPostInternal = async (req, res) => {
     post.increment();
   }
   try { await post.save(); req.wallEditSaved = true; } catch (error) { if (release) await release(); throw error; }
-  if (copyEvidence) await queueWallCopyReview(post, copyEvidence);
+  if (copyEvidence) await (copyEvidence.buySellRules ? queueBuySellReview : queueWallCopyReview)(post, copyEvidence);
   if (post.status === "published") await recordChecklistEvent(req.user._id, "createdFirstPost");
   await populatePostForResponse(post);
   await attachEntityMetadata(post, req.user || null);

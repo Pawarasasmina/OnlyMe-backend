@@ -37,6 +37,7 @@ import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
+import { activeDiscoverBoosts, orderWithBoosts } from "../services/discoverBoostService.js";
 
 const DISCOVER_TAGS = [
   "Photography", "Travel", "Fitness", "Food", "Music", "Gaming", "Fashion", "Art",
@@ -1127,6 +1128,14 @@ export const getDiscover = asyncHandler(async (req, res) => {
     return slide ? [{ ...publicSlide(slide), recommendation: entry.recommendation, recommendationBatchId: rankedPage.recommendation.batchId || "" }] : [];
   });
   const nextCursor = rankedPage.hasMore ? String(cursor + limit) : null;
+  // B4: pinned and boosted launch creators lead the first page (and are not repeated on later pages).
+  const boosts = await activeDiscoverBoosts().catch(() => []);
+  if (boosts.length) {
+    const boostedIds = new Set(boosts.map((boost) => String(boost.creator)));
+    const boostedSlides = orderWithBoosts(filteredSlides.filter((slide) => boostedIds.has(String(slide.creator?.id || ""))), boosts);
+    const rest = pageSlides.filter((slide) => !boostedIds.has(String(slide.creator?.id || "")));
+    pageSlides.splice(0, pageSlides.length, ...(cursor === 0 ? boostedSlides.map((slide) => ({ ...publicSlide(slide), featured: true, recommendationBatchId: rankedPage.recommendation.batchId || "" })) : []), ...rest);
+  }
   const cityGroups = new Map();
   visibleProfiles.forEach((profile) => {
     const city = cleanText(profile.city, 80);

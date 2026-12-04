@@ -134,6 +134,8 @@ export const actionUnifiedReport = asyncHandler(async (req, res) => {
   if (req.body.falseReport != null && typeof req.body.falseReport !== "boolean") throw new ApiError(400, "False report must be true or false");
   if (req.body.falseReport && (action !== "NO_ACTION" || report.scope !== "FEED_POST" || report.source !== "USER_REPORT")) throw new ApiError(400, "Only a dismissed Wall user report can be confirmed false");
   if (["RESOLVED", "CLOSED"].includes(report.status)) throw new ApiError(409, "This report is already resolved");
+  // A8: content under a child-safety deletion hold can't be deleted from the queue (hide only) until the Main Admin releases the hold.
+  if (action === "REMOVED" && await LegalHold.exists({ targetType: "REPORT", targetId: String(report._id), active: true })) throw new ApiError(423, "This case is under a deletion hold (child safety). Use Hide; only the Main Admin can release the hold", "LEGAL_HOLD_ACTIVE");
   const authorId = report.reportedUser?._id || report.creator?._id; const durationDays = Math.min(365, Math.max(1, Number(req.body.durationDays) || 7)); const until = new Date(Date.now() + durationDays * 86400000);
   const userUpdate = {};
   if (action === "POSTING_RESTRICTED") Object.assign(userUpdate, { postingRestrictedUntil: until, postingRestrictionReason: reason });
