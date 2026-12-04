@@ -14,7 +14,7 @@ import Notification from "../models/Notification.js";
 import AdminAuditEvent from "../models/AdminAuditEvent.js";
 import { requireAccountAction } from "../validators/accountActionValidator.js";
 import { ACCOUNT_TYPES, normalizeAccountType } from "../constants/accountTypeConstants.js";
-import { storyExpiresAt } from "../services/storyExpiryService.js";
+import { isPermanentStoryAccount, storyExpiresAt } from "../services/storyExpiryService.js";
 import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
@@ -168,7 +168,7 @@ export const bulkUpdateUsers = asyncHandler(async (req, res) => {
   if (accountType) {
     const nextExpiry = storyExpiresAt(accountType);
     await Story.updateMany(
-      accountType === "TEST" ? { creator: { $in: ids } } : { creator: { $in: ids }, expiresAt: { $gt: nextExpiry } },
+      isPermanentStoryAccount(accountType) ? { creator: { $in: ids } } : { creator: { $in: ids }, expiresAt: { $gt: nextExpiry } },
       { $set: { expiresAt: nextExpiry } },
     );
   }

@@ -485,7 +485,7 @@ export const createStory = asyncHandler(async (req, res) => {
   const sharedMatch = /^\/(seen|posts)\/([a-f0-9]{24})$/i.exec(sharedRoute) || /^\/wall\?note=([a-f0-9]{24})$/i.exec(sharedRoute);
   if (sharedMatch) await recordPrivateShare({ user: req.user, contentType: sharedRoute.startsWith("/seen/") ? "seen" : "feed_post", contentId: sharedMatch[2] || sharedMatch[1], route: "STORY" }).catch(() => {});
   await story.populate("creator", "name username avatar isVerified");
-  return sendResponse(res, 201, isPermanentTestStory(req.user.accountType) ? "Test story is live without expiry" : "Story is live for 24 hours", { story: serialize(story, req.user._id) });
+  return sendResponse(res, 201, isPermanentTestStory(req.user.accountType) ? "Demo story is live until deleted" : "Story is live for 24 hours", { story: serialize(story, req.user._id) });
 });
 
 async function notifyMentions(req, story) {
@@ -610,7 +610,7 @@ export const shareSeenAsStory = asyncHandler(async (req, res) => {
   await story.populate("creator", "name username avatar isVerified");
   await story.populate({ path: "sourceSeen", populate: [{ path: "creator", select: "name username avatar isVerified" }, { path: "series", select: "name" }] });
   await notifyMentions(req, story);
-  return sendResponse(res, 201, isPermanentTestStory(req.user.accountType) ? "Shared to your permanent test story" : "Shared to your story for 24 hours", { story: serialize(story, req.user._id) });
+  return sendResponse(res, 201, isPermanentTestStory(req.user.accountType) ? "Shared to your story (stays until deleted)" : "Shared to your story for 24 hours", { story: serialize(story, req.user._id) });
 });
 
 export const listStories = asyncHandler(async (req, res) => {
