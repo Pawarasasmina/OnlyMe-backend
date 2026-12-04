@@ -17,7 +17,11 @@ function allowedOrigin(origin) {
 
 export function csrfProtection(req, _res, next) {
   if (SAFE_METHODS.has(req.method) || req.headers.authorization || (!req.cookies?.accessToken && !req.cookies?.refreshToken)) return next();
-  if (!allowedOrigin(req.get("Origin")) || req.get("X-Requested-With") !== "XMLHttpRequest") {
+  const origin = req.get("Origin");
+  // Native clients have no browser Origin or Fetch Metadata. The custom header
+  // requires a CORS preflight in browsers, where untrusted origins are rejected.
+  const nativeRequest = !origin && !req.get("Sec-Fetch-Site");
+  if ((!nativeRequest && !allowedOrigin(origin)) || req.get("X-Requested-With") !== "XMLHttpRequest") {
     return next(new ApiError(403, "Request origin could not be verified", "CSRF_CHECK_FAILED"));
   }
   return next();

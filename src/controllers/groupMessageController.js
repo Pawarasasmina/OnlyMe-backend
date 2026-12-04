@@ -12,6 +12,7 @@ import Message from "../models/Message.js";
 import Conversation from "../models/Conversation.js";
 import ProfileRelationship from "../models/ProfileRelationship.js";
 import ApiError from "../utils/ApiError.js";
+import { isGlobalReaction } from "../constants/reactionSet.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
@@ -254,7 +255,7 @@ export const setGroupMessageReaction = asyncHandler(async (req, res) => {
   if (!message) throw new ApiError(404, "Message not found");
   const group = await getGroup(message.group, req.user._id);
   const emoji = String(req.body.emoji || "");
-  if (!["❤️", "😂", "😮", "😢", "😡", "👍"].includes(emoji)) throw new ApiError(400, "Unsupported reaction");
+  if (!isGlobalReaction(emoji)) throw new ApiError(400, "Unsupported reaction");
   message.reactions = message.reactions.filter((item) => !item.user.equals(req.user._id));
   message.reactions.push({ user: req.user._id, emoji });
   await message.save();

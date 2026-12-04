@@ -29,6 +29,7 @@ import PremiumMembership from "../models/PremiumMembership.js";
 import WorldEntitlement from "../models/WorldEntitlement.js";
 import DreamGift from "../models/DreamGift.js";
 import ApiError from "../utils/ApiError.js";
+import { isGlobalReaction } from "../constants/reactionSet.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
 import { messageVoiceUrl, uploadMessageVoice } from "../services/messageVoiceStorageService.js";
@@ -48,7 +49,6 @@ import { requireCountryFeature } from "../services/monetizationService.js";
 const userFields = "name username avatar role creatorApprovalStatus isVerified status read_receipts activity_status activeStatus";
 const isApprovedCreator = (user) => user?.creatorApprovalStatus === "approved";
 const person = (user, reason = "") => user && ({ id: user._id.toString(), displayName: user.name, name: user.name, username: user.username, avatarUrl: user.avatar || null, role: user.creatorApprovalStatus === "approved" ? "creator" : "fan", isCreator: user.creatorApprovalStatus === "approved", isVerified: Boolean(user.isVerified), activeStatus: serializeProfileStatus(user.activeStatus), atSeenActive: Boolean(user.activeStatus?.isActive && isAtSeen(user.activeStatus)), reason });
-const REACTION_EMOJIS = ["❤️", "😂", "😮", "😢", "😡", "👍"];
 const DISAPPEARING_SECONDS = new Set([0, 3, 10, 30]);
 const disappearingSeconds = (value) => {
   if (value === null || value === undefined || value === "") return null;
@@ -79,7 +79,7 @@ const serializedSharedContent = (sharedContent, deletedAt = null) => {
     } : null,
   };
 };
-const serializedMessage = (message) => ({ id: message._id.toString(), clientMessageId: message.clientMessageId || null, senderId: (message.sender?._id || message.sender).toString(), recipientId: (message.recipient?._id || message.recipient).toString(), body: message.deletedAt ? "This message was deleted" : message.body, mediaType: message.mediaType || "text", messageKind: message.messageKind || "USER_MESSAGE", messageChannel: message.messageChannel || "STANDARD", directAccessWindowId: message.directAccessWindow ? String(message.directAccessWindow) : null, forwarded: Boolean(message.forwardedFrom), deletedAt: message.deletedAt || null, gift: !message.deletedAt && message.mediaType === "gift" && message.gift?.giftId ? { id: String(message.gift.giftId), name: message.gift.name, caption: message.gift.caption || "", stars: message.gift.stars, imageUrl: message.gift.imageUrl, displayScale: message.gift.displayScale || 100, imagePositionX: message.gift.imagePositionX || 0, imagePositionY: message.gift.imagePositionY || 0 } : null, image: !message.deletedAt && message.mediaType === "image" && message.image?.assetId ? { url: messageImageUrl(message.image), width: message.image.width, height: message.image.height } : null, audio: !message.deletedAt && message.mediaType === "audio" && message.audio?.assetId ? { url: messageVoiceUrl(message.audio), duration: message.audio.duration, waveform: message.audio.waveform || [] } : null, video: !message.deletedAt && message.mediaType === "video" && message.video?.assetId ? { url: messageVideoUrl(message.video), duration: message.video.duration, width: message.video.width, height: message.video.height } : null, readAt: message.readAt || null, delivered: Boolean(message.deliveredAt || message.readAt), createdAt: message.createdAt, replyTo: serializedReply(message.replyTo), reactions: message.deletedAt ? [] : (message.reactions || []).map((reaction) => ({ userId: String(reaction.user?._id || reaction.user), emoji: reaction.emoji })), storyReply: !message.deletedAt && message.storyReply?.story ? { storyId: String(message.storyReply.story), imageUrl: message.storyReply.imageUrl, caption: message.storyReply.caption, questionPrompt: message.storyReply.questionPrompt || "", expiresAt: message.storyReply.expiresAt || null } : null, sharedContent: serializedSharedContent(message.sharedContent, message.deletedAt), disappearAfterSeconds: message.disappearAfterSeconds ?? null, openedAt: message.openedAt || null, expiresAt: message.expiresAt || null });
+const serializedMessage = (message) => ({ id: message._id.toString(), clientMessageId: message.clientMessageId || null, senderId: (message.sender?._id || message.sender).toString(), recipientId: (message.recipient?._id || message.recipient).toString(), body: message.deletedAt ? "This message was deleted" : message.body, mediaType: message.mediaType || "text", messageKind: message.messageKind || "USER_MESSAGE", messageChannel: message.messageChannel || "STANDARD", directAccessWindowId: message.directAccessWindow ? String(message.directAccessWindow) : null, forwarded: Boolean(message.forwardedFrom), deletedAt: message.deletedAt || null, gift: !message.deletedAt && message.mediaType === "gift" && message.gift?.giftId ? { id: String(message.gift.giftId), name: message.gift.name, caption: message.gift.caption || "", stars: message.gift.stars, imageUrl: message.gift.imageUrl, displayScale: message.gift.displayScale || 100, imagePositionX: message.gift.imagePositionX || 0, imagePositionY: message.gift.imagePositionY || 0, idleMotion: message.gift.idleMotion || "hover", motionDelay: message.gift.motionDelay || 0, showShine: Boolean(message.gift.showShine), showHalo: Boolean(message.gift.showHalo), celebrationTier: message.gift.celebrationTier || "AUTO", effectFamily: message.gift.effectFamily || "glass", objectEffect: message.gift.objectEffect || "none", animationConfigured: Boolean(message.gift.animationConfigured) } : null, image: !message.deletedAt && message.mediaType === "image" && message.image?.assetId ? { url: messageImageUrl(message.image), width: message.image.width, height: message.image.height } : null, audio: !message.deletedAt && message.mediaType === "audio" && message.audio?.assetId ? { url: messageVoiceUrl(message.audio), duration: message.audio.duration, waveform: message.audio.waveform || [] } : null, video: !message.deletedAt && message.mediaType === "video" && message.video?.assetId ? { url: messageVideoUrl(message.video), duration: message.video.duration, width: message.video.width, height: message.video.height } : null, readAt: message.readAt || null, delivered: Boolean(message.deliveredAt || message.readAt), createdAt: message.createdAt, replyTo: serializedReply(message.replyTo), reactions: message.deletedAt ? [] : (message.reactions || []).map((reaction) => ({ userId: String(reaction.user?._id || reaction.user), emoji: reaction.emoji })), storyReply: !message.deletedAt && message.storyReply?.story ? { storyId: String(message.storyReply.story), imageUrl: message.storyReply.imageUrl, caption: message.storyReply.caption, questionPrompt: message.storyReply.questionPrompt || "", expiresAt: message.storyReply.expiresAt || null } : null, sharedContent: serializedSharedContent(message.sharedContent, message.deletedAt), disappearAfterSeconds: message.disappearAfterSeconds ?? null, openedAt: message.openedAt || null, expiresAt: message.expiresAt || null });
 const protectedMessage = (payload) => payload.disappearAfterSeconds === null ? payload : { ...payload, body: "Disappearing message", image: null, audio: null, video: null, gift: null, sharedContent: null, storyReply: null, locked: true };
 const validId = (value) => {
   if (!mongoose.isValidObjectId(value)) throw new ApiError(400, "Invalid account id");
@@ -565,6 +565,11 @@ export const listMessages = asyncHandler(async (req, res) => {
     participant,
     messages: page.reverse().map((message) => {
       const payload = serializedMessage(message);
+      // Legacy purged records may predate the persisted timer field. They are
+      // still disappearing-message tombstones and must remain visible.
+      if (payload.disappearAfterSeconds === null && (message.contentPurgedAt || message.openedAt || message.expiresAt)) {
+        payload.disappearAfterSeconds = 0;
+      }
       return payload.disappearAfterSeconds !== null ? protectedMessage(payload) : payload;
     }),
     pageInfo: {
@@ -639,6 +644,7 @@ export const sendChatGift = asyncHandler(async (req, res) => {
         imagePositionX: gift.imagePositionX || 0,
         imagePositionY: gift.imagePositionY || 0,
         ...animation,
+        animationConfigured: Boolean(animation.animationConfigured),
       },
     }], { session });
 const [record] = await ChatGift.create([{ _id: recordId, message: chatMessage._id, sender: req.user._id, recipient: other._id, gift: gift._id, giftName: gift.name, giftCaption: gift.caption || "", giftImageUrl: gift.image.url, giftAnimation: animation, sourceType, messageText, visibility, starsAmount: gift.stars, debitLedgerEntry: moved.debit.entry._id, creditLedgerEntry: moved.credit.entry._id, idempotencyKey: key }], { session });
@@ -851,12 +857,22 @@ export const sendImageMessage = asyncHandler(async (req, res) => {
 export const openDisappearingMessage = asyncHandler(async (req, res) => {
   validId(req.params.messageId);
   const now = new Date();
-  let message = await Message.findOne({ _id: req.params.messageId, recipient: req.user._id, disappearAfterSeconds: { $in: [0, 3, 10, 30] }, contentPurgedAt: null, $nor: [{ expiresAt: { $lte: now } }] });
-  if (!message) throw new ApiError(404, "This disappearing message is no longer available");
-  if (!message.openedAt) {
-    message.openedAt = now;
-    message.expiresAt = new Date(now.getTime() + (message.disappearAfterSeconds === 0 ? 5 * 60 : message.disappearAfterSeconds) * 1000);
-    await message.save();
+  const baseFilter = { _id: req.params.messageId, recipient: req.user._id, contentPurgedAt: null, $nor: [{ expiresAt: { $lte: now } }] };
+  // Claim view-once content atomically. Only the first request can receive it,
+  // including across double taps, multiple devices, or concurrent clients.
+  let message = await Message.findOneAndUpdate(
+    { ...baseFilter, disappearAfterSeconds: 0, openedAt: null },
+    { $set: { openedAt: now, expiresAt: new Date(now.getTime() + 5 * 60 * 1000) } },
+    { new: true },
+  );
+  if (!message) {
+    message = await Message.findOne({ ...baseFilter, disappearAfterSeconds: { $in: [3, 10, 30] } });
+    if (!message) throw new ApiError(404, "This disappearing message is no longer available");
+    if (!message.openedAt) {
+      message.openedAt = now;
+      message.expiresAt = new Date(now.getTime() + message.disappearAfterSeconds * 1000);
+      await message.save();
+    }
   }
   await emitPrivateMessage(req.app.get("io"), message.sender, "message:disappearing-opened", { messageId: String(message._id), openedAt: message.openedAt, expiresAt: message.expiresAt });
   return sendResponse(res, 200, "Disappearing message opened", { message: serializedMessage(message) });
@@ -880,7 +896,9 @@ export const consumeDisappearingMessage = asyncHandler(async (req, res) => {
     openedAt: message.openedAt,
     expiresAt: message.expiresAt,
   });
-  return sendResponse(res, 200, "Disappearing message consumed", { messageId: String(message._id) });
+  return sendResponse(res, 200, "Disappearing message consumed", {
+    message: protectedMessage(serializedMessage(message)),
+  });
 });
 
 export const deleteMessage = asyncHandler(async (req, res) => {
@@ -1133,7 +1151,7 @@ function emitReaction(req, message) {
 
 export const setMessageReaction = asyncHandler(async (req, res) => {
   const emoji = String(req.body.emoji || "");
-  if (!REACTION_EMOJIS.includes(emoji)) throw new ApiError(400, "Unsupported message reaction");
+  if (!isGlobalReaction(emoji)) throw new ApiError(400, "Unsupported message reaction");
   const message = await reactionMessage(req);
   message.reactions = message.reactions.filter((reaction) => !reaction.user.equals(req.user._id));
   message.reactions.push({ user: req.user._id, emoji, reactedAt: new Date() });
