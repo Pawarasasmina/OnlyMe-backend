@@ -1,5 +1,4 @@
 import { assertWallLocationSafety, readWallArea } from "../services/wallMeetupSafetyService.js";
-import { getRecommendationExclusions } from "../services/recommendationExclusionService.js";
 import { wallActiveExpression, wallClosedReason, wallExpiresAt, wallLifecycleStatus } from "../services/wallLifecycleService.js";
 import UserBlock from "../models/UserBlock.js";
 import mongoose from "mongoose";
@@ -16,6 +15,7 @@ import { syncRepost } from "../services/repostService.js";
 import { sendCommentResponse as sendResponse } from "../services/commentBadgeService.js";
 import { getActiveRecommendationConfig, personalizeCandidates } from "../services/recommendationService.js";
 import { readAnalyticsSessionId, recordAnalyticsEvent } from "../services/analyticsEventService.js";
+import { getDiscoveryExclusions } from "../services/reachLimitService.js";
 
 export const getWallPost = asyncHandler(async (req, res) => {
   const post = await requirePost(req.params.id);
@@ -38,7 +38,7 @@ export const engagementForWallShare = async (share, viewer) => { const id = new 
 
 export const createWallPost = asyncHandler(async (req, res) => { const text = String(req.body.text || "").trim(), context = String(req.body.context || "RIGHT_NOW").toUpperCase(), location = String(req.body.location || "").trim(); if (!text || text.length > 1200) throw new ApiError(400, "Post must contain 1 to 1200 characters"); if (!contexts.has(context)) throw new ApiError(400, "Invalid post context"); assertWallLocationSafety({ text, location }); const publicArea = readWallArea(location, req.body.wallAreaToken, req.body.countryCode); const entityRefs = await validateEntityRefs(req.body.entityRefs); const media = req.file ? [await storeFile(req.file)] : []; const post = await WallPost.create({ creator: req.user._id, text, context, entityRefs, location: publicArea, publicArea, media: media.map((item) => ({ assetId: item.id, url: item.url })) }); await post.populate("creator", "name username avatar isVerified"); await attachEntityMetadata(post, req.user || null); return sendResponse(res, 201, "Wall post published", { post: serializeWallPost(post) }); });
 export const listWallPosts = asyncHandler(async (req, res) => {
-  const exclusions = await getRecommendationExclusions();
+  const exclusions = await getDiscoveryExclusions(); // B2
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 30));
   const recommendationConfig = req.user?._id ? await getActiveRecommendationConfig() : null;
   const candidateLimit = recommendationConfig ? Math.min(500, recommendationConfig.config.rules.candidateLimit) : limit;
