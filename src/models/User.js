@@ -123,6 +123,7 @@ const userSchema = new mongoose.Schema(
     deletionCompletedAt: { type: Date, default: null },
     deactivatedAt: { type: Date, default: null },
     authVersion: { type: Number, default: 0 },
+    recommendationApprovedAt: { type: Date, default: null }, // B3: new-creator review passed
     monetization: {
       dateOfBirth: { type: Date, default: null },
       country: { type: String, trim: true, maxlength: 80, default: "" },

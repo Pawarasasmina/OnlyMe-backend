@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { approveNewCreator, listReachLimits, setReachLimit } from "../controllers/reachLimitController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { authorize } from "../middleware/roleMiddleware.js";
 import { requireAdminPermission, requireAdminRole } from "../middleware/adminPermissionMiddleware.js";
@@ -41,4 +42,8 @@ router.get("/world-memberships/worlds", requireAdminPermission("finance.view"), 
 router.get("/world-memberships/worlds/:worldId", requireAdminPermission("finance.view"), getWorldMemberships);
 router.post("/world-memberships/:id/cancel", adminFinancialMutationLimit, requireAdminPermission("finance.manage"), adminCancelMembership);
 router.post("/world-memberships/payments/:id/refund", adminFinancialMutationLimit, requireAdminPermission("finance.manage"), adminRefundMembershipPayment);
+// B2/B3: limit reach + new creator review (moderators allowed per the role matrix)
+router.get("/reach-limits", requireAdminPermission("moderation.view"), listReachLimits);
+router.put("/reach-limits", requireAdminPermission("moderation.manage"), setReachLimit);
+router.post("/reach-limits/approve-creator/:userId", requireAdminPermission("moderation.manage"), approveNewCreator);
 export default router;
