@@ -14,7 +14,7 @@ import { canAccessPublicationAudience, mutualFriendCreatorIds, serializePublicat
 import { savedService } from "../services/savedService.js";
 import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { sendResponse } from "../utils/response.js";
+import { sendCommentResponse as sendResponse } from "../services/commentBadgeService.js";
 import { serializePost } from "./postController.js";
 import { engagementForWallPost, engagementForWallShare, serializeWallPost } from "./wallController.js";
 
@@ -37,6 +37,7 @@ function emptyPage(paging) {
 }
 
 async function visibilityContext(userId) {
+  if (!userId) return { blockedCreatorIds: [], hiddenPublicationIds: [], publicationCreatorExclusions: [], mutualCreatorIds: new Set(), userId: null };
   const [blocks, preferences, mutualCreatorIds] = await Promise.all([
     UserBlock.find({ $or: [{ blocker: userId }, { blocked: userId }] }).select("blocker blocked").lean(),
     PublicationPreference.find({ user: userId, type: { $in: ["HIDDEN_SEEN", "MUTED_CREATOR"] } }).select("publication creator type").lean(),
@@ -177,10 +178,13 @@ function savedAtForFeedPost(post, userId) {
   return (post.saves || []).find((item) => String(item.user?._id || item.user) === String(userId))?.createdAt || post.updatedAt || post.createdAt;
 }
 
-async function loadSavedPublications({ context, kinds, limit, user }) {
-  const saveRows = await SeenEngagement.find({ user: user._id, type: "SAVE" })
+async function loadSavedPublications({ context, kinds, limit, user, savedBy = user?._id, publicProfile = false }) {
+  // A public profile can advertise a bookmark, never the saver's entitlements
+  // or elevated admin media access. Permalinks resolve reading access separately.
+  const contentViewer = publicProfile && user?.role === "admin" ? null : user;
+  const saveRows = await SeenEngagement.find({ user: savedBy, type: "SAVE" })
     .sort({ createdAt: -1, _id: -1 })
-    .limit(limit)
+    .limit(publicProfile ? 0 : limit)
     .select("publication createdAt")
     .lean();
   const savedAtByPublication = new Map(saveRows.map((row) => [String(row.publication), row.createdAt]));
@@ -190,15 +194,17 @@ async function loadSavedPublications({ context, kinds, limit, user }) {
     _id: { $in: ids },
     ...visiblePublicationFilter(context, kinds),
   }).populate("creator", "name username avatar isVerified").populate("series", "name").lean();
-  await attachEntityMetadata(records, user);
+  await attachEntityMetadata(records, contentViewer);
+  const viewerSaveRows = publicProfile && user?._id ? await SeenEngagement.find({ user: user._id, publication: { $in: records.map(item => item._id) }, type: "SAVE" }).select("publication").lean() : [];
+  const viewerSavedIds = new Set(viewerSaveRows.map(row => String(row.publication)));
   const serializedRecords = await Promise.all(records.map(async (publication) => {
     const id = String(publication._id);
-    const audienceAllowed = publication.kind !== "SEEN" || await canAccessPublicationAudience(publication, user);
-    const serialized = serializePublication(publication, user, { audienceAllowed });
+    const audienceAllowed = publication.kind !== "SEEN" || await canAccessPublicationAudience(publication, contentViewer);
+    const serialized = serializePublication(publication, contentViewer, { audienceAllowed });
     return serialized ? {
       ...serialized,
       savedAt: savedAtByPublication.get(id) || null,
-      viewerSaved: savedAtByPublication.has(id),
+      viewerSaved: publicProfile ? viewerSavedIds.has(id) : savedAtByPublication.has(id),
     } : null;
   }));
   return serializedRecords
@@ -206,16 +212,16 @@ async function loadSavedPublications({ context, kinds, limit, user }) {
     .sort((left, right) => new Date(right.savedAt || 0) - new Date(left.savedAt || 0));
 }
 
-async function listSavedPostsPage(user, paging) {
-  const context = await visibilityContext(user._id);
-  const fetchLimit = Math.max(paging.offset + paging.limit, paging.limit);
+export async function listSavedPostsPage(user, paging, { savedBy = user?._id, publicProfile = false } = {}) {
+  const context = await visibilityContext(user?._id);
+  const fetchLimit = Math.max(paging.offset + paging.limit, paging.limit) + (publicProfile ? 1 : 0);
   const [seenRows, feedPosts, wallSaves, wallShareSaves, totals] = await Promise.all([
-    loadSavedPublications({ context, kinds: ["SEEN"], limit: fetchLimit, user }),
+    loadSavedPublications({ context, kinds: ["SEEN"], limit: fetchLimit, user, savedBy, publicProfile }),
     FeedPost.find({
       status: "published", visibility: "public", ...publicWallModerationFilter,
       deletedAt: null,
-      "saves.user": user._id,
-      "hiddenBy.user": { $ne: user._id },
+      "saves.user": savedBy,
+      "hiddenBy.user": { $ne: user?._id },
       ...(context.blockedCreatorIds.length ? { author: { $nin: context.blockedCreatorIds } } : {}),
     })
       .sort({ "saves.createdAt": -1, publishedAt: -1, createdAt: -1 })
@@ -225,18 +231,18 @@ async function listSavedPostsPage(user, paging) {
         { path: "comments.user", select: "name username avatar isVerified" },
       ])
       .lean(),
-    WallEngagement.find({ user: user._id, type: "SAVE" })
+    WallEngagement.find({ user: savedBy, type: "SAVE" })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(fetchLimit)
+      .limit(publicProfile ? 0 : fetchLimit)
       .select("post createdAt")
       .populate({ path: "post", match: { status: "PUBLISHED", ...(context.blockedCreatorIds.length ? { creator: { $nin: context.blockedCreatorIds } } : {}) }, populate: { path: "creator", select: "name username avatar isVerified" } })
       .lean(),
-    WallShareEngagement.find({ user: user._id, type: "SAVE" })
+    WallShareEngagement.find({ user: savedBy, type: "SAVE" })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(fetchLimit)
+      .limit(publicProfile ? 0 : fetchLimit)
       .populate({ path: "share", match: { type: "SHARE" }, populate: [{ path: "post", match: { status: "PUBLISHED", ...(context.blockedCreatorIds.length ? { creator: { $nin: context.blockedCreatorIds } } : {}) }, populate: { path: "creator", select: "name username avatar isVerified" } }, { path: "user", select: "name username avatar isVerified" }] })
       .lean(),
-    savedOverview(user._id),
+    publicProfile ? Promise.resolve(null) : savedOverview(user._id),
   ]);
   await attachEntityMetadata([
     ...feedPosts,
@@ -247,7 +253,7 @@ async function listSavedPostsPage(user, paging) {
   const feedEntries = feedPosts.map((post) => ({
     id: `feed-post:${post._id}`,
     type: "feedPost",
-    savedAt: savedAtForFeedPost(post, user._id),
+    savedAt: savedAtForFeedPost(post, savedBy),
     item: serializePost(post, user),
   }));
   const seenEntries = seenRows.map((seen) => ({ id: `seen:${seen.id}`, type: "seen", savedAt: seen.savedAt, item: seen }));
@@ -257,19 +263,19 @@ async function listSavedPostsPage(user, paging) {
       id: `wall-post:${save.post._id}`,
       type: "wallPost",
       savedAt: save.createdAt,
-      item: serializeWallPost(save.post, await engagementForWallPost(save.post._id, user._id)),
+      item: serializeWallPost(save.post, await engagementForWallPost(save.post._id, user?._id)),
     })));
   const shareEntries = await Promise.all(wallShareSaves
     .filter((save) => save.share?.post && save.share?.user)
     .map(async (save) => {
       const share = save.share;
-      const originalEngagement = await engagementForWallPost(share.post._id, user._id);
+      const originalEngagement = await engagementForWallPost(share.post._id, user?._id);
       return {
         id: `wall-share:${share._id}`,
         type: "wallShare",
         savedAt: save.createdAt,
         item: serializeWallPost(share.post, {
-          ...(await engagementForWallShare(share._id, user._id)),
+          ...(await engagementForWallShare(share._id, user?._id)),
           shareCount: originalEngagement.shareCount,
           viewerShared: originalEngagement.viewerShared,
         }, {
@@ -284,7 +290,7 @@ async function listSavedPostsPage(user, paging) {
   const rows = [...feedEntries, ...seenEntries, ...wallEntries, ...shareEntries]
     .sort((left, right) => new Date(right.savedAt || 0) - new Date(left.savedAt || 0));
   const items = rows.slice(paging.offset, paging.offset + paging.limit);
-  const total = totals.counts.posts;
+  const total = totals?.counts.posts ?? rows.length;
   return {
     items,
     seens: items.filter((entry) => entry.type === "seen").map((entry) => entry.item),

@@ -4,6 +4,7 @@ import { serializePublication } from "./publicationAccessService.js";
 import { serializeProfileStatus } from "./statusService.js";
 import { profileAccountType, profileCategory } from "../constants/profileCategoryConstants.js";
 import { callsAllowedWithPolicy } from "./callAvailabilityService.js";
+import { canViewProfileSaved } from "./profileSavedVisibility.js";
 
 const safeHttpUrl = (value) => {
   try {
@@ -43,8 +44,9 @@ function completion(owner, roleProfile) {
   return { completed, total: checks.length, percentage: Math.round((completed / checks.length) * 100) };
 }
 
-export function serializeUnifiedProfile({ blockedCallCountries, activeStoryCount = 0, content = [], entitledExperienceIds = new Set(), entitledSeenIds = new Set(), experienceOwnerCounts = new Map(), experiences = [], followerCount = 0, followingCount = 0, seenByCount = 0, media = [], membershipIncludedExperienceIds = new Set(), owner, ownWallPosts = [], pinnedMessageGroup = null, planets = [], premiumMembershipPublicationId = null, profileStories = [], publishedContentCount = content.length, reposts = [], roleProfile, seenOwnerCounts = new Map(), seens = [], series = [], sharedSeens = [], sharedWallPosts = [], supporterCount = 0, typicalReplyHours = null, viewer, viewerRelationships = [], viewerSeeSignalSent = false, worldMemberCounts = new Map(), worldMemberPreviews = new Map(), worldOnlineMemberCounts = new Map(), worldMonthlyIncomeUsd = new Map() }) {
+export function serializeUnifiedProfile({ blockedCallCountries, activeStoryCount = 0, content = [], entitledExperienceIds = new Set(), entitledSeenIds = new Set(), experienceOwnerCounts = new Map(), experiences = [], followerCount = 0, followingCount = 0, seenByCount = 0, media = [], membershipIncludedExperienceIds = new Set(), owner, ownWallPosts = [], pinnedMessageGroup = null, planets = [], premiumMembershipPublicationId = null, viewerWorldMembership = null, profileStories = [], publishedContentCount = content.length, reposts = [], roleProfile, seenOwnerCounts = new Map(), seens = [], series = [], sharedSeens = [], sharedWallPosts = [], supporterCount = 0, typicalReplyHours = null, viewer, viewerRelationships = [], viewerSeeSignalSent = false, worldMemberCounts = new Map(), worldMemberPreviews = new Map(), worldOnlineMemberCounts = new Map(), worldMonthlyIncomeUsd = new Map() }) {
   const capabilities = profileViewerCapabilities(owner, viewer, roleProfile);
+  capabilities.canViewSaved = canViewProfileSaved({ ownerId: owner._id, viewerId: viewer?._id, visibility: roleProfile?.privacySettings?.savedPlacesVisibility || "everyone", following: viewerRelationships.some(item => item.type === "FOLLOW") });
   const callsAvailable = callsAllowedWithPolicy([owner.monetization?.country, roleProfile?.country], blockedCallCountries);
   const creatorEnabled = owner.creatorApprovalStatus === "approved" || ["creator", "business"].includes(owner.profileType);
   const contentViewer = capabilities.isOwner ? viewer : null;
@@ -62,6 +64,8 @@ export function serializeUnifiedProfile({ blockedCallCountries, activeStoryCount
     displayName: owner.name,
     friendInviteRingEarned: Boolean(owner.friendInviteRingEarnedAt),
     username: owner.username,
+    savedPlacesVisibility: roleProfile?.privacySettings?.savedPlacesVisibility || "everyone",
+    savedPlacesVisibility: roleProfile?.privacySettings?.savedPlacesVisibility || "everyone",
     avatar: owner.avatar || "",
     cover: roleProfile?.coverPhoto || "",
     bio: roleProfile?.bio || "",
@@ -123,7 +127,7 @@ export function serializeUnifiedProfile({ blockedCallCountries, activeStoryCount
     wallPosts: ownWallPosts,
     planets: planets.map((item) => {
       const publication = serializePublication(item, contentViewer, { entitlement: premiumMembershipPublicationId && String(item._id) === String(premiumMembershipPublicationId) ? "ACTIVE_PREMIUM_MEMBER" : null });
-      return publication ? { ...publication, ...(capabilities.isOwner ? { monthlyIncomeUsd: worldMonthlyIncomeUsd.get(String(item._id)) || 0 } : {}), memberCount: worldMemberCounts.get(String(item._id)) || 0, onlineMemberCount: worldOnlineMemberCounts.get(String(item._id)) || 0, memberPreview: worldMemberPreviews.get(String(item._id)) || [] } : null;
+      return publication ? { ...publication, viewer: { isOwner: capabilities.isOwner, isMember: Boolean(premiumMembershipPublicationId && String(item._id) === String(premiumMembershipPublicationId)), memberNumber: viewerWorldMembership && String(item._id) === String(viewerWorldMembership.premiumPublication) ? viewerWorldMembership.memberNumber : null, currentPeriodEnd: viewerWorldMembership && String(item._id) === String(viewerWorldMembership.premiumPublication) ? viewerWorldMembership.currentPeriodEnd : null }, ...(capabilities.isOwner ? { monthlyIncomeUsd: worldMonthlyIncomeUsd.get(String(item._id)) || 0 } : {}), memberCount: worldMemberCounts.get(String(item._id)) || 0, onlineMemberCount: worldOnlineMemberCounts.get(String(item._id)) || 0, memberPreview: worldMemberPreviews.get(String(item._id)) || [] } : null;
     }).filter(Boolean).slice(0, 3),
     experiences: experiences.map((item) => {
       const publication = serializePublication(item, contentViewer, {

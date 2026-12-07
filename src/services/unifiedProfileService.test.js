@@ -5,6 +5,17 @@ import { profileViewerCapabilities, serializeUnifiedProfile } from "./unifiedPro
 const owner = { _id: "owner-id", role: "creator", name: "Creator", username: "creator", avatar: "", isVerified: false, creatorApprovalStatus: "approved", createdAt: new Date() };
 const roleProfile = { _id: "profile-id", bio: "Bio", profileVisibility: "public", verificationStatus: "pending", socialLinks: [] };
 
+test("public Saved tab follows the existing Edit Profile saved places visibility setting", () => {
+  const input = { owner, roleProfile: { ...roleProfile, privacySettings: { savedPlacesVisibility: "only_me" } } };
+  assert.equal(serializeUnifiedProfile({ ...input, viewer: owner }).viewerCapabilities.canViewSaved, true);
+  assert.equal(serializeUnifiedProfile({ ...input, viewer: { _id: "visitor" } }).viewerCapabilities.canViewSaved, false);
+  input.roleProfile.privacySettings.savedPlacesVisibility = "followers";
+  assert.equal(serializeUnifiedProfile({ ...input, viewer: { _id: "visitor" } }).viewerCapabilities.canViewSaved, false);
+  assert.equal(serializeUnifiedProfile({ ...input, viewer: { _id: "visitor" }, viewerRelationships: [{ type: "FOLLOW" }] }).viewerCapabilities.canViewSaved, true);
+  input.roleProfile.privacySettings.savedPlacesVisibility = "everyone";
+  assert.equal(serializeUnifiedProfile(input).viewerCapabilities.canViewSaved, true);
+});
+
 test("World monthly income is shown only to its owner", () => {
   const snapshot = { metadata: { title: "Morning Discipline", summary: "", category: "", tags: [], pricing: { mode: "MONTHLY", starsAmount: 490 }, planet: {} }, chapters: [], version: 1, frozenAt: new Date() };
   const world = { _id: "world-id", creator: owner._id, kind: "PREMIUM_WORLD", status: "PUBLISHED", publishedSnapshot: snapshot };
@@ -108,6 +119,12 @@ test("profile planets expose active premium membership access to the subscribed 
   const result = serializeUnifiedProfile({ owner, roleProfile, viewer: { _id: "fan", role: "fan" }, planets: [planet], premiumMembershipPublicationId: "premium-world" });
   assert.equal(result.planets[0].access, "ACTIVE_PREMIUM_MEMBER");
   assert.equal(result.planets[0].locked, false);
+  const subscribed = serializeUnifiedProfile({ owner, roleProfile, viewer: { _id: "fan", role: "fan" }, planets: [planet], premiumMembershipPublicationId: "premium-world", viewerWorldMembership: { premiumPublication: "premium-world", memberNumber: 49, currentPeriodEnd: "2099-01-01" } });
+  assert.equal(subscribed.planets[0].viewer.memberNumber, 49);
+  assert.equal(subscribed.planets[0].viewer.isMember, true);
+  const visitor = serializeUnifiedProfile({ owner, roleProfile, planets: [planet] });
+  assert.equal(visitor.planets[0].viewer.memberNumber, null);
+  assert.equal(visitor.planets[0].viewer.isMember, false);
 });
 
 test("creator profile experiences expose their active owner count", () => {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { reactToPhoto, getPhotoReactions } from "../controllers/photoReactionController.js";
+import { getProfileSaved } from "../controllers/unifiedProfileController.js";
 import { getOrbitCreators, getOwnProfileConnections, getOwnProfileViewers, getOwnUnifiedProfile, getProfileConnections, getProfileExperiences, getUnifiedProfileByUsername, reportUnifiedProfile, toggleProfileFollow, toggleProfileSeeSignal, updateOwnProfileStatus } from "../controllers/unifiedProfileController.js";
 import { addOwnProfileMedia, addOwnProfileMediaFromSeen, addOwnProfileMediaFromStory, deleteOwnProfileMedia, getOwnProfileMedia, getProfileMediaByUsername, likeProfileMediaByUsername, reportProfileMediaByUsername } from "../controllers/profileMediaController.js";
 import { optionalProtect, protect } from "../middleware/authMiddleware.js";
@@ -32,5 +33,6 @@ router.get("/:username/media/:mediaId/reactions", optionalProtect, getPhotoReact
 router.post("/:username/media/:mediaId/report", protect, reportProfileMediaByUsername);
 router.get("/:username/gifts", optionalProtect, getPublicReceivedGifts);
 router.get("/:username/experiences", optionalProtect, getProfileExperiences);
+router.get("/:username/saved", optionalProtect, getProfileSaved);
 router.get("/:username", optionalProtect, getUnifiedProfileByUsername);
 export default router;

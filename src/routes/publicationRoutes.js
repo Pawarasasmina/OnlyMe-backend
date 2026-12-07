@@ -1,3 +1,4 @@
+import { replyWorldStory, seeWorldStory } from "../controllers/worldStoryController.js";
 import { Router } from "express";
 import { addSeenToSeries, addWorldModerator, archive, cancelRevision, createChapter, createDraft, createSeries, decideExperienceAccess, deleteChapter, deleteSeries, downloadSeenPdf, editChapter, getExperienceAccessLink, getMemberWorld, getMine, getPublishedPublication, getSeenInsights, getSeries, getWorldManagement, getWorldPricing, includeWorldExperience, listMine, listMySeries, listPublishedSeens, listSeenCategories, listWorldModeratorCandidates, listWorldModerators, openWorldWave, pinSeen, removeMedia, removePlanet, removeSeen, removeSeenFromSeries, removeWorldCover, removeWorldExperience, removeWorldModerator, removeWorldStoryPreview, removeWorldWelcomeVoice, reorder, requestExperienceAccess, restore, resubmit, setCommentsEnabled, startRevision, submit, updateDraft, updateSeries, updateWorldManagement, updateWorldPricing, uploadMedia, uploadWorldCover, uploadWorldStoryPreview, uploadWorldWelcomeVoice } from "../controllers/publicationController.js";
 import { setWorldBonusChapter } from "../controllers/publicationController.js";
@@ -12,6 +13,8 @@ import { requireNoContentHold, requirePostingAccess } from "../middleware/accoun
 import { reportChapter } from "../controllers/reportingController.js";
 
 const router = Router();
+router.post("/:id/world-stories/:blockId/replies", protect, authorize("fan", "creator"), replyWorldStory);
+router.post("/:id/world-stories/:blockId/see-you", protect, authorize("fan", "creator"), seeWorldStory);
 const creator = [protect, authorize("fan", "creator"), requireApprovedCreatorOrSeenOwner, requirePostingAccess];
 
 router.get("/ai-seen/status", protect, authorize("fan", "creator"), aiSeenStatus);

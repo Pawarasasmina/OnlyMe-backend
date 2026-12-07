@@ -82,6 +82,8 @@ const messageSchema = new mongoose.Schema(
       default: [],
     },
     storyReply: {
+      worldPublication: { type: mongoose.Schema.Types.ObjectId, ref: "Publication", default: null },
+      worldBlockId: { type: String, default: "" },
       story: { type: mongoose.Schema.Types.ObjectId, ref: "Story", default: null },
       imageUrl: { type: String, default: "" },
       caption: { type: String, default: "", maxlength: 300 },

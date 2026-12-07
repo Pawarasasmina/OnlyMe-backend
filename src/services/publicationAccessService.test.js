@@ -4,6 +4,20 @@ import { isPlanetPlacement, isSeenPlacement, serializePublication } from "./publ
 
 const chapters = [{ stableChapterId: "one", order: 0, title: "Preview", isPreview: true, blocks: [{ id: "a", type: "TEXT", order: 0, text: "visible" }] }, { stableChapterId: "two", order: 1, title: "Locked", isPreview: false, blocks: [{ id: "b", type: "TEXT", order: 0, text: "secret" }, { id: "m", type: "IMAGE", order: 1, metadata: { label: "Members only", storyPreview: true }, media: { assetId: "secret-asset", mediaType: "IMAGE", resourceType: "image", secureUrl: "https://secret" } }] }];
 const record = (kind, status = "PUBLISHED", values = {}) => ({ _id: "p", creator: "owner", kind, status, visibility: values.visibility || "PUBLIC", shareToken: values.shareToken || "", series: values.series || null, publishedAt: new Date(), pricing: {}, publishedSnapshot: { metadata: { title: "Title", summary: "Summary", description: "", category: "", tags: [], visibility: values.visibility || "PUBLIC", pricing: {}, planet: {} }, chapters: values.chapters || chapters, version: 1, frozenAt: new Date() } });
+
+test('World-only bonus in a Free Seen stays locked until membership entitlement is verified', () => {
+  const seen = record('SEEN', 'PUBLISHED', { chapters: chapters.map((chapter, index) => ({ ...chapter, worldBonus: index === 1 })) });
+  seen.pricing = { mode: 'FREE', starsAmount: null };
+  seen.publishedSnapshot.metadata.pricing = seen.pricing;
+  const visitor = serializePublication(seen, { _id: 'visitor', role: 'fan' });
+  assert.equal(visitor.chapters[0].locked, false);
+  assert.equal(visitor.chapters[1].worldBonus, true);
+  assert.equal(visitor.chapters[1].locked, true);
+  assert.equal(JSON.stringify(visitor.chapters[1]).includes('secret'), false);
+  const member = serializePublication(seen, { _id: 'subscriber', role: 'fan' }, { entitlement: 'ACTIVE_PREMIUM_MEMBER' });
+  assert.equal(member.chapters[1].locked, false);
+  assert.equal(member.chapters[1].blocks[0].text, 'secret');
+});
 test("published Seen returns every chapter publicly while drafts are invisible", () => { assert.equal(serializePublication(record("SEEN"), null).chapters[1].blocks[0].text, "secret"); assert.equal(serializePublication(record("SEEN", "DRAFT"), null), null); });
 test("live Paid Seen pricing overrides a stale free snapshot for visitors", () => { const paid = record("SEEN"); paid.pricing = { mode: "ONE_TIME", starsAmount: 190 }; paid.publishedSnapshot.metadata.pricing = { mode: "FREE", starsAmount: null }; const visitor = serializePublication(paid, { _id: "visitor", role: "fan" }); assert.equal(visitor.access, "PUBLIC_PREVIEW"); assert.equal(visitor.pricing.mode, "ONE_TIME"); assert.equal(visitor.paymentAvailable, true); assert.equal(visitor.chapters[0].locked, false); assert.equal(visitor.chapters[1].locked, true); assert.equal(visitor.chapters[1].blocks.some((block) => block.text === "secret"), false); });
 test("World members open included Paid Seens without a purchase state", () => { const paid = record("SEEN"); paid.pricing = { mode: "ONE_TIME", starsAmount: 190 }; paid.publishedSnapshot.metadata.pricing = paid.pricing; paid.publishedSnapshot.metadata.includedInWorld = true; const member = serializePublication(paid, { _id: "member", role: "fan" }, { entitlement: "ACTIVE_PREMIUM_MEMBER" }); assert.equal(member.access, "ACTIVE_PREMIUM_MEMBER"); assert.equal(member.paymentAvailable, false); assert.equal(member.chapters.every((chapter) => !chapter.locked), true); });

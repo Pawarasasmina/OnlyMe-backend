@@ -19,7 +19,7 @@ import { readAnalyticsSessionId, recordAnalyticsEvent } from "../services/analyt
 import ApiError from "../utils/ApiError.js";
 import { syncRepost } from "../services/repostService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { sendResponse } from "../utils/response.js";
+import { sendCommentResponse as sendResponse } from "../services/commentBadgeService.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
 
 const publishedSeen = async (id, viewer, shareToken = "") => {

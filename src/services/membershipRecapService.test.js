@@ -9,7 +9,7 @@ test("recap counts the current paid period and only the viewer's World circles",
   const membership = { creator: "creator", user: "viewer", premiumPublication: "world", currentPeriodStart: "2026-10-09T00:00:00Z", currentPeriodEnd: "2026-11-08T00:00:00Z" };
   const now = new Date("2026-10-30T00:00:00Z");
   t.mock.method(GroupConversation, "find", filter => {
-    assert.deepEqual(filter, { worldPublication: "world", members: "viewer", deletedAt: null });
+    assert.deepEqual(filter, { $or: [{ premiumWorld: "world", isWorldCircle: true }, { worldPublication: "world" }], members: "viewer", deletedAt: null });
     return { select() { return this; }, lean: async () => [{ _id: "circle" }] };
   });
   t.mock.method(MembershipContentEvent, "countDocuments", async filter => {

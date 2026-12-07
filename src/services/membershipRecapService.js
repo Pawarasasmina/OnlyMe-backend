@@ -29,7 +29,7 @@ export async function getMembershipRecap(membership, publicationIds, now = new D
   const end = new Date(Math.min(now.getTime(), new Date(membership.currentPeriodEnd).getTime()));
   if (!Number.isFinite(start.getTime()) || start > end) return { stories: 0, chapters: 0, messages: 0 };
   const occurredAt = { $gte: start, $lt: end };
-  const groups = await GroupConversation.find({ worldPublication: membership.premiumPublication, members: membership.user, deletedAt: null }).select("_id").lean();
+  const groups = await GroupConversation.find({ $or: [{ premiumWorld: membership.premiumPublication, isWorldCircle: true }, { worldPublication: membership.premiumPublication }], members: membership.user, deletedAt: null }).select("_id").lean();
   const [stories, chapters, messages] = await Promise.all([
     MembershipContentEvent.countDocuments({ creator: membership.creator, kind: "STORY", occurredAt }),
     MembershipContentEvent.countDocuments({ publication: { $in: publicationIds }, kind: "CHAPTER", occurredAt }),

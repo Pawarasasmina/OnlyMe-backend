@@ -23,6 +23,7 @@ import { attachEntityMetadata } from "../services/contentEntityService.js";
 import { canAccessPublicationAudience, seenVisibilityFilter, serializePublication } from "../services/publicationAccessService.js";
 import GroupConversation from "../models/GroupConversation.js";
 import GroupMessage from "../models/GroupMessage.js";
+import { listOwnerWorldCircles } from "../services/worldCirclePreviewService.js";
 import { addChapter, archivePublication, cancelPublishedRevision, createPublicationDraft, deletePlanet, deleteSeenPublication, ownerPublication, removeChapter, reorderChapters, restorePublication, resubmitPublication, startPublishedRevision, submitPublication, toggleSeenPinned, updateChapter, updatePublicationDraft } from "../services/publicationService.js";
 import { deletePublicationFile, uploadPublicationFile, verifyPublicationAsset } from "../services/publicationMediaStorageService.js";
 import { publicationEntitlement } from "../services/publicationEntitlementService.js";
@@ -181,7 +182,7 @@ async function serializeMemberWorld(publication, user) {
   const publicationId = publication._id;
   const ownerId = publication.creator?._id || publication.creator;
   const isOwner = String(ownerId) === String(user._id) || user.role === "admin";
-  const membership = isOwner ? null : await PremiumMembership.findOne(memberWorldAccessFilter(publicationId, user._id)).select("status currentPeriodStart currentPeriodEnd memberNumber starsPerPeriod cancelAtPeriodEnd").lean();
+  const membership = isOwner ? null : await PremiumMembership.findOne(memberWorldAccessFilter(publicationId, user._id)).select("status createdAt currentPeriodStart currentPeriodEnd memberNumber starsPerPeriod cancelAtPeriodEnd").lean();
   if (!isOwner && !membership) throw new ApiError(403, "Join this World to step inside");
   const activeFilter = activeMembershipFilter(publicationId);
   const [memberCount, totalMemberships, engagement, includedExperiences, freeSeensWithBonuses] = await Promise.all([
@@ -205,7 +206,7 @@ async function serializeMemberWorld(publication, user) {
   serialized.members = { count: memberCount };
   return {
     world: serialized,
-    membership: membership ? { id: String(membership._id), status: membership.status, memberNumber: membership.memberNumber, joinedAt: membership.currentPeriodStart, currentPeriodEnd: membership.currentPeriodEnd, starsPerPeriod: membership.starsPerPeriod, cancelAtPeriodEnd: Boolean(membership.cancelAtPeriodEnd) } : { status: isOwner ? "OWNER" : null, active: isOwner },
+    membership: membership ? { id: String(membership._id), status: membership.status, memberNumber: membership.memberNumber, joinedAt: membership.createdAt || membership.currentPeriodStart, currentPeriodStart: membership.currentPeriodStart, currentPeriodEnd: membership.currentPeriodEnd, starsPerPeriod: membership.starsPerPeriod, cancelAtPeriodEnd: Boolean(membership.cancelAtPeriodEnd) } : { status: isOwner ? "OWNER" : null, active: isOwner },
     stats: { chapterCount: serialized.chapters?.length || 0, memberCount, commentCount: engagement.commentCount, totalMemberships },
     engagement,
   };
@@ -215,7 +216,7 @@ async function serializeWorldManagement(publication, user) {
   const now = new Date();
   const sinceWeek = weekAgo();
   const sincePreviousWeek = new Date(sinceWeek.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const [chapters, residentCount, membershipRows, directAccessWaiting, engagementRows, dailyEngagementRows, ledgerRows, analyticsRows, includedExperiences, moderators, waitingListCount, ownerCount, starsPerUsd] = await Promise.all([
+  const [chapters, residentCount, membershipRows, directAccessWaiting, engagementRows, dailyEngagementRows, ledgerRows, analyticsRows, includedExperiences, moderators, waitingListCount, ownerCount, starsPerUsd, privateCircles] = await Promise.all([
     Chapter.find({ publication: publicationId }).sort({ order: 1 }).lean(),
     PremiumMembership.countDocuments(activeMembershipFilter(publicationId)),
     PremiumMembership.aggregate([{ $match: activeMembershipFilter(publicationId) }, { $group: { _id: null, recurringStars: { $sum: "$starsPerPeriod" } } }]),
@@ -229,6 +230,7 @@ async function serializeWorldManagement(publication, user) {
     WorldWaitlist.countDocuments({ publication: publicationId, status: "WAITING" }),
     WorldEntitlement.countDocuments({ publication: publicationId, status: "ACTIVE" }),
     getStarExchangeRate(),
+    listOwnerWorldCircles(publicationId),
   ]);
   const engagement = Object.fromEntries(engagementRows.map((row) => [row._id, row.count]));
   const ledger = Object.fromEntries(ledgerRows.map((row) => [row._id, row.stars]));
@@ -241,6 +243,7 @@ async function serializeWorldManagement(publication, user) {
     return { date: key, views: engagementViews + analyticsViews, current: key === todayKey };
   });
   const serialized = ownerView(publication, chapters, user);
+  serialized.privateCircles = privateCircles;
   const capacity = publication.worldSeatCapacity ?? PREMIUM_WORLD_DEFAULT_CAPACITY;
   const recurringStars = membershipRows[0]?.recurringStars || 0;
   const viewTypes = new Set(["WALKED", "SHARE", "COMMENT", "SAVE", "REACTION"]);
@@ -494,7 +497,7 @@ export const uploadWorldStoryPreview = asyncHandler(async (req, res) => {
   chapter.blocks.push({
     id: blockId,
     media: trusted,
-    metadata: { caption: String(req.body.caption || "").slice(0, 300), editorMetadata, label: String(req.body.label || `Story ${existingStoryCount + 1}`).slice(0, 120), storyPreview: true },
+    metadata: { createdAt: new Date().toISOString(), caption: String(req.body.caption || "").slice(0, 300), editorMetadata, label: String(req.body.label || `Story ${existingStoryCount + 1}`).slice(0, 120), storyPreview: true },
     order: chapter.blocks.length,
     text: "",
     type: "IMAGE",

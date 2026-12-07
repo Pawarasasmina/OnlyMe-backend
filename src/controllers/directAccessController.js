@@ -8,7 +8,7 @@ import Notification from "../models/Notification.js";
 import User from "../models/User.js";
 import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { sendResponse } from "../utils/response.js";
+import { sendMessageBadgeResponse as sendResponse } from "../services/worldMemberBadgeService.js";
 import { hasCreatorAccess, isConsumerAccount } from "../utils/accountCapabilities.js";
 import { activeDirectAccessWindow, createDirectAccessMessageAtomic, creatorTypicalReplyHours, openDirectAccessWindow, processDueDirectAccessWindows, refundDirectAccessWindow, serializeDAWindow } from "../services/directAccessService.js";
 import { financialModeForAccountType } from "../constants/accountTypeConstants.js";

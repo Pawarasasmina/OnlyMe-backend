@@ -40,11 +40,14 @@ import { sendSeeYouSignal } from "../services/orbitRecommendationService.js";
 import { buildProfileStatusFromPayload, serializeProfileStatus } from "../services/statusService.js";
 import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { sendResponse } from "../utils/response.js";
+import { sendCommentResponse as sendResponse } from "../services/commentBadgeService.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
 import { normalizeUsername } from "../validators/profileValidator.js";
 import { serializePost } from "./postController.js";
 import { engagementForWallPost, engagementForWallShare, serializeWallPost } from "./wallController.js";
+import UserBlock from "../models/UserBlock.js";
+import { canViewProfileSaved } from "../services/profileSavedVisibility.js";
+import { listSavedPostsPage } from "./savedController.js";
 
 const profileModelFor = (owner) => owner.creatorApprovalStatus === "approved" || owner.role === "creator" || ["creator", "business"].includes(owner.profileType) ? CreatorProfile : FanProfile;
 
@@ -146,7 +149,7 @@ async function loadProfile(owner, viewer) {
     creator: owner._id,
     status: { $in: ["ACTIVE", "CANCEL_AT_PERIOD_END"] },
     currentPeriodEnd: { $gt: new Date() },
-  }).select("premiumPublication").lean() : null;
+  }).select("premiumPublication memberNumber currentPeriodEnd").lean() : null;
   const experienceEntitlements = viewer?._id && !profileOwner && experiences.length ? await WorldEntitlement.find({
     user: viewer._id,
     publication: { $in: experiences.map((item) => item._id) },
@@ -336,7 +339,7 @@ async function loadProfile(owner, viewer) {
     return [{ ...base, title: source.text || "Reply", imageUrl: author.avatar || "", route }];
   });
   const typicalReplyHours = roleProfile.directAccessEnabled || roleProfile.directCallEnabled ? await creatorTypicalReplyHours(owner._id) : null;
-  return serializeUnifiedProfile({ blockedCallCountries: (await getMonetizationPolicy()).blockedCallCountries, owner, roleProfile, content, media: profileMedia, pinnedMessageGroup, planets, experiences, entitledExperienceIds, experienceOwnerCounts, entitledSeenIds, seenOwnerCounts, membershipIncludedExperienceIds, premiumMembershipPublicationId: activePremiumMembership?.premiumPublication || null, publishedContentCount, reposts, seens, series, sharedSeens, sharedWallPosts: [...sharedFeedPosts, ...sharedWallPosts], ownWallPosts, supporterCount: supporterRows.length, viewer, followerCount, followingCount, seenByCount, viewerRelationships, viewerSeeSignalSent: Boolean(viewerSeeSignal), activeStoryCount, profileStories, worldMemberCounts, worldMemberPreviews, worldOnlineMemberCounts, worldMonthlyIncomeUsd, typicalReplyHours });
+  return serializeUnifiedProfile({ blockedCallCountries: (await getMonetizationPolicy()).blockedCallCountries, owner, roleProfile, content, media: profileMedia, pinnedMessageGroup, planets, experiences, entitledExperienceIds, experienceOwnerCounts, entitledSeenIds, seenOwnerCounts, membershipIncludedExperienceIds, premiumMembershipPublicationId: activePremiumMembership?.premiumPublication || null, viewerWorldMembership: activePremiumMembership, publishedContentCount, reposts, seens, series, sharedSeens, sharedWallPosts: [...sharedFeedPosts, ...sharedWallPosts], ownWallPosts, supporterCount: supporterRows.length, viewer, followerCount, followingCount, seenByCount, viewerRelationships, viewerSeeSignalSent: Boolean(viewerSeeSignal), activeStoryCount, profileStories, worldMemberCounts, worldMemberPreviews, worldOnlineMemberCounts, worldMonthlyIncomeUsd, typicalReplyHours });
 }
 
 async function relationshipTarget(username) {
@@ -609,6 +612,23 @@ export const getUnifiedProfileByUsername = asyncHandler(async (req, res) => {
     });
   }
   return sendResponse(res, 200, "Profile fetched", data);
+});
+
+export const getProfileSaved = asyncHandler(async (req, res) => {
+  const owner = await User.findOne({ username: normalizeUsername(req.params.username), role: { $in: ["fan", "creator"] }, status: "active", profileModerationHiddenAt: null });
+  if (!owner) throw new ApiError(404, "Profile not found");
+  const roleProfile = await profileModelFor(owner).findOne({ user: owner._id }).select("privacySettings.savedPlacesVisibility").lean();
+  if (!roleProfile) throw new ApiError(404, "Profile not found");
+  const viewerId = req.user?._id;
+  const [following, blocked] = viewerId && String(viewerId) !== String(owner._id) ? await Promise.all([
+    ProfileRelationship.exists({ actor: viewerId, target: owner._id, type: "FOLLOW" }),
+    UserBlock.exists({ $or: [{ blocker: viewerId, blocked: owner._id }, { blocker: owner._id, blocked: viewerId }] }),
+  ]) : [false, false];
+  if (!canViewProfileSaved({ ownerId: owner._id, viewerId, visibility: roleProfile.privacySettings?.savedPlacesVisibility || "everyone", following, blocked })) throw new ApiError(403, "This profile's saved content is private", "PROFILE_SAVED_PRIVATE");
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 30));
+  const result = await listSavedPostsPage(req.user || null, { page, limit, offset: (page - 1) * limit }, { savedBy: owner._id, publicProfile: true });
+  return sendResponse(res, 200, "Profile saved content fetched", result);
 });
 
 export const getOrbitCreators = asyncHandler(async (req, res) => {
