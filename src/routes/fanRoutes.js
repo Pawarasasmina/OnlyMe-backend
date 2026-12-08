@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getGiftThanks, acknowledgeGiftThanks } from "../controllers/giftThanksController.js";
 import {
   acknowledgeAllFanActivity,
   acknowledgeFanActivity,
@@ -22,6 +23,8 @@ router.get("/wallet", getFanWallet);
 router.get("/purchases", getFanPurchases);
 router.get("/messages", getFanMessages);
 router.get("/activity", getFanActivity);
+router.get("/gift-thanks", getGiftThanks);
+router.post("/gift-thanks/:id/acknowledge", acknowledgeGiftThanks);
 router.post("/activity/acknowledge-all", acknowledgeAllFanActivity);
 router.post("/activity/:activityId/acknowledge", acknowledgeFanActivity);
 
