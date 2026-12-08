@@ -511,11 +511,13 @@ export const getOwnProfileConnections = asyncHandler(async (req, res) => {
 async function decorateConnectionAccounts(accounts, viewer) {
   const ids = accounts.map((account) => account.id).filter(Boolean);
   if (!ids.length) return accounts;
-  const [relationships, creatorProfiles, fanProfiles] = await Promise.all([
+  const [relationships, creatorProfiles, fanProfiles, followers] = await Promise.all([
     viewer?._id ? ProfileRelationship.find({ actor: viewer._id, target: { $in: ids }, type: "FOLLOW" }).select("target").lean() : [],
     CreatorProfile.find({ user: { $in: ids } }).select("user bio orbitStatus category").lean(),
     FanProfile.find({ user: { $in: ids } }).select("user bio orbitStatus").lean(),
+    viewer?._id ? ProfileRelationship.find({ target: viewer._id, actor: { $in: ids }, type: "FOLLOW" }).select("actor").lean() : [],
   ]);
+  const followedBy = new Set(followers.map(item => String(item.actor)));
   const following = new Set(relationships.map((item) => String(item.target)));
   const details = new Map([...creatorProfiles, ...fanProfiles].map((item) => [String(item.user), item]));
   return accounts.map((account) => {
@@ -524,6 +526,7 @@ async function decorateConnectionAccounts(accounts, viewer) {
       ...account,
       bio: detail?.orbitStatus || detail?.category || detail?.bio || "",
       following: following.has(String(account.id)),
+      mutual: following.has(String(account.id)) && followedBy.has(String(account.id)),
       isSelf: Boolean(viewer?._id && String(viewer._id) === String(account.id)),
     };
   });
@@ -542,7 +545,7 @@ async function sendConnections({ owner, type, req, res }) {
       OrbitSignal.find(filter).sort({ signaledAt: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate({ path: "sender", match: { status: "active" }, select: "name username avatar isVerified role" }).lean(),
       OrbitSignal.countDocuments(filter),
     ]);
-    const accounts = signals.flatMap((signal) => signal.sender ? [{ id: signal.sender._id, name: signal.sender.name, username: signal.sender.username, avatar: signal.sender.avatar || "", verified: Boolean(signal.sender.isVerified), role: signal.sender.role }] : []);
+    const accounts = signals.flatMap((signal) => signal.sender ? [{ signalOccurredAt: signal.signaledAt || signal.createdAt, id: signal.sender._id, name: signal.sender.name, username: signal.sender.username, avatar: signal.sender.avatar || "", verified: Boolean(signal.sender.isVerified), role: signal.sender.role }] : []);
     return sendResponse(res, 200, "Profile connections fetched", { accounts: await decorateConnectionAccounts(accounts, req.user), pagination: { page, limit, total, hasMore: page * limit < total } });
   }
   if (type === "supporters") {

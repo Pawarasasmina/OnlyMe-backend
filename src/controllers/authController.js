@@ -186,6 +186,7 @@ export const register = asyncHandler(async (req, res) => {
   await recordAuthAnalytics(req, user, "LOGIN");
   return sendResponse(res, 201, "Registration successful", {
     user: sanitizeUser(user),
+    ...(req.get("X-OnlyMe-Client") === "mobile" ? { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken } : {}),
   });
 });
 export const login = asyncHandler(async (req, res) => {
@@ -399,9 +400,11 @@ export const updateProfileType = asyncHandler(async (req, res) => {
   if (!["personal", "creator", "business"].includes(profileType)) throw new ApiError(400, "Choose Personal, Creator, or Business");
   if (req.body.confirmed !== true) throw new ApiError(400, "Confirm the account type change");
   const category = String(req.body.category || "").trim().slice(0, 40);
+  if (profileType === "personal" || category) req.user.profileCategory = profileType === "personal" ? "" : category;
   const contactButtons = [...new Set((Array.isArray(req.body.contactButtons) ? req.body.contactButtons : []).map((item) => String(item || "").trim().toLowerCase()))]
     .filter((item) => ["call", "directions", "website"].includes(item));
   req.user.profileType = profileType;
+  req.user.profileAccountType = profileType;
   if (profileType === "personal") req.user.businessContact = { call: "", directions: "", website: "" };
   if (profileType !== "business") req.user.businessContactButtons = [];
   if (profileType !== "business") req.user.businessContactButtonsConfigured = false;

@@ -115,6 +115,7 @@ function serializeUser(user) {
     email: user.email,
     role: user.role,
     profileType: user.profileType || (user.creatorApprovalStatus === "approved" ? "creator" : "personal"),
+    profileCategory: user.profileCategory || "",
     creatorApprovalStatus: user.creatorApprovalStatus,
     avatar: user.avatar,
     isVerified: user.isVerified,
@@ -235,6 +236,9 @@ export async function saveInterests(user, interests) {
   }
   await profile.save();
 
+  // Settings uses this endpoint too. Editing topics must not restart onboarding.
+  if (onboardingComplete(user)) return getOnboardingState(user);
+
   const updated = await patchOnboarding(user._id, {
     "onboarding.status": "in_progress",
     "onboarding.version": (user.onboarding?.version || 1) >= 3 ? 3 : 2,
@@ -252,7 +256,8 @@ export async function saveProfileType(user, selection) {
   const usesFaceStep = (user.onboarding?.version || 1) >= 3;
   const updated = await patchOnboarding(user._id, {
     profileType,
-    ...(profileType === "personal" ? {} : { profileCategory: category }),
+    profileAccountType: profileType,
+    profileCategory: profileType === "personal" ? "" : category,
     businessContactButtons: profileType === "business" ? contactButtons : [],
     businessContactButtonsConfigured: profileType === "business",
     "onboarding.status": "in_progress",
@@ -288,6 +293,7 @@ export async function saveInstincts(user, preferences) {
   const profile = await getRoleProfile(user);
   profile.discoveryPreferences = { ...defaultPreferences, ...(profile.discoveryPreferences?.toObject?.() || {}), ...preferences };
   await profile.save();
+  if (onboardingComplete(user)) return getOnboardingState(user);
 
   const updated = await patchOnboarding(user._id, {
     "onboarding.status": "in_progress",
