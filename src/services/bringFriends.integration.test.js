@@ -6,7 +6,7 @@ import User from "../models/User.js";
 import Referral from "../models/Referral.js";
 import Message from "../models/Message.js";
 import Conversation from "../models/Conversation.js";
-import { attributeReferral, referralCodes, resolveReferral } from "./referralService.js";
+import { attributeReferral, buildGrowDashboard, referralCodes, resolveReferral } from "./referralService.js";
 import { awardReferralEarnings } from "./referralFinancialService.js";
 import { getMyInvitations } from "../controllers/profileController.js";
 import { sendSharedContent } from "../controllers/messageController.js";
@@ -21,6 +21,32 @@ before(async () => { server = await MongoMemoryServer.create(); await mongoose.c
 after(async () => { await mongoose.disconnect(); await server?.stop(); });
 let seq = 0;
 const person = name => { const n = ++seq; return User.create({ name, username: `friend_${n}`, email: `friend_${n}@example.test`, password: "TestPassword123", role: "fan" }); };
+
+test('Grow sources survive registration and invitation joins, remain immutable and expose totals only', async () => {
+  await InvitationFan.init();
+  const owner = await person('Sources owner');
+  const [instagram, tiktok, seen, legacy, privateFan] = await Promise.all(['Instagram', 'TikTok', 'Seen', 'Legacy', 'Private'].map(person));
+  const code = referralCodes(owner).friend;
+  assert.equal((await resolveReferral(`${code}.src-instagram`)).inviter.username, owner.username);
+  await assert.rejects(resolveReferral(code.replace(/.$/, 'z') + '.src-instagram'), /not found/);
+  await attributeReferral({ code: `${code}.src-instagram`, invitee: instagram });
+  await attributeReferral({ code: `${code}.src-tiktok`, invitee: instagram });
+  assert.equal((await Referral.findOne({ invitee: instagram._id })).source, 'instagram');
+  await joinInvitation(`${code}.src-tiktok`, instagram); // Same person must not count twice.
+  await joinInvitation(`${code}.src-tiktok`, tiktok);
+  await joinInvitation(`${code}.src-seen`, tiktok); // Repeated acceptance cannot change its source.
+  assert.equal((await InvitationFan.findOne({ fan: tiktok._id })).source, 'tiktok');
+  await attributeReferral({ code: `${code}.src-seen`, invitee: seen });
+  await attributeReferral({ code, invitee: legacy });
+  await Referral.updateOne({ invitee: legacy._id }, { $unset: { source: 1 } }); // Existing database rows need no backfill.
+  await attributeReferral({ code: `${code}.src-instagram`, invitee: privateFan, shareIdentity: false });
+  const dashboard = await buildGrowDashboard(owner);
+  assert.equal(dashboard.counts.total, 4);
+  assert.equal(dashboard.counts.friends, 4);
+  assert.deepEqual(dashboard.sources.map(row => [row.source, row.count, row.percent]), [['instagram', 1, 25], ['tiktok', 1, 25], ['seen', 1, 25], ['other', 1, 25]]);
+  assert.ok(dashboard.sources.every(row => !('person' in row) && !('personId' in row)));
+  assert.equal((await buildGrowDashboard(privateFan)).counts.total, 0);
+});
 
 test("invitation landing uses published covers and joins once without toggling follow", async () => {
   await Promise.all([InvitationFan.init(), ProfileRelationship.init()]);
