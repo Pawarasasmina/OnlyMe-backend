@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { REFERRAL_SOURCES } from '../utils/referralSources.js';
 
 const referralSchema = new mongoose.Schema({
   inviter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
@@ -6,6 +7,7 @@ const referralSchema = new mongoose.Schema({
   code: { type: String, required: true, trim: true, lowercase: true, index: true },
   rewardEligible: { type: Boolean, default: false },
   type: { type: String, enum: ["creator", "friend"], required: true },
+  source: { type: String, enum: REFERRAL_SOURCES, default: 'other' },
   attributedAt: { type: Date, default: Date.now },
   expiresAt: { type: Date, required: true, index: true },
   earningsAmount: { type: Number, min: 0, default: 0 },

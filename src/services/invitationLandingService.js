@@ -47,7 +47,7 @@ export async function joinInvitation(code, actor) {
     try { await Sequence.updateOne({ _id: String(owner._id) }, { $setOnInsert: { value: baseline } }, { upsert: true }); }
     catch (error) { if (error.code !== 11000) throw error; }
     const sequence = await Sequence.findOneAndUpdate({ _id: String(owner._id) }, { $inc: { value: 1 } }, { new: true });
-    try { fan = await InvitationFan.create({ inviter: owner._id, fan: actor._id, number: sequence.value, type: invitation.type }); }
+    try { fan = await InvitationFan.create({ inviter: owner._id, fan: actor._id, number: sequence.value, type: invitation.type, source: invitation.source }); }
     catch (error) {
       if (error.code !== 11000) throw error;
       fan = await InvitationFan.findOne({ inviter: owner._id, fan: actor._id }).lean();
