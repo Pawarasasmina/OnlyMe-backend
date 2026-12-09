@@ -1,4 +1,5 @@
 import { getRecommendationExclusions } from "../services/recommendationExclusionService.js";
+import { getDiscoveryExclusions } from "../services/reachLimitService.js";
 import crypto from "node:crypto";
 import Chapter from "../models/Chapter.js";
 import AnalyticsEvent from "../models/AnalyticsEvent.js";
@@ -811,7 +812,7 @@ export const removeMedia = asyncHandler(async (req, res) => {
 export const listPublishedSeens = asyncHandler(async (req, res) => {
   // Start global moderation lookup immediately; it is independent of the
   // viewer-specific audience/block checks assembled below.
-  const exclusionsPromise = getRecommendationExclusions();
+  const exclusionsPromise = req.query.tab === "friends" ? getRecommendationExclusions() : getDiscoveryExclusions(); // B2: limited reach stays for followers
   const paging = page(req);
   // The scrolling web feed needs the card/chapter payload immediately. Rich
   // recommendation decorations are useful elsewhere but must not hold first

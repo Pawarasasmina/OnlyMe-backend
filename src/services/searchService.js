@@ -19,6 +19,7 @@ import WallPost from "../models/WallPost.js";
 import { isBookContent } from "./savedService.js";
 import { publicationDeliveryUrl } from "./publicationMediaStorageService.js";
 import ApiError from "../utils/ApiError.js";
+import { getDiscoveryExclusions } from "./reachLimitService.js";
 
 export const SEARCH_TYPES = ["all", "people", "seens", "worlds", "wall_notes", "posts", "places", "journeys", "saved"];
 export const SEARCH_SORTS = ["relevant", "newest", "most_saved"];
@@ -372,10 +373,11 @@ function serializePublicationResult(publication, type, query, creatorProfile = n
   };
 }
 
-async function searchPublications({ blockedIds, category, cursor = 0, limit, location, query, sort, type }) {
+async function searchPublications({ blockedIds, category, cursor = 0, hiddenItemIds = [], limit, location, query, sort, type }) {
   const creatorIds = await eligibleCreatorIds(blockedIds);
   const filter = {
     creator: { $in: creatorIds },
+    _id: { $nin: objectIdList(hiddenItemIds) },
     kind: type === "seen" ? "SEEN" : type === "experience" ? "EXPERIENCE" : { $in: ["WORLD", "PREMIUM_WORLD"] },
     status: "PUBLISHED",
     visibility: "PUBLIC",
@@ -772,8 +774,11 @@ export async function runSearch(user, params) {
     throw new ApiError(400, "Enter at least 2 characters to search");
   }
   const blockedIds = await blockedIdsFor(user._id);
+  const hidden = await getDiscoveryExclusions(); // B2: excluded and limited accounts/items stay out of search
+  for (const id of hidden.accounts) blockedIds.add(id);
   const shared = {
     blockedIds,
+    hiddenItemIds: [...hidden.items],
     category: params.category,
     cursor: params.cursor,
     limit: params.limit,
