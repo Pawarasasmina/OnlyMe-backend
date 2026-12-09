@@ -75,9 +75,9 @@ export function serializeUnifiedProfile({ blockedCallCountries, activeStoryCount
     ...(profileAccountType(owner) === "business" ? {
       businessContact: {
         enabled: owner.businessContactButtonsConfigured ? (owner.businessContactButtons || []) : ["call", "directions", "website"],
-        call: roleProfile?.phoneNumber || owner.businessContact?.call || "",
-        directions: [roleProfile?.city, roleProfile?.country].filter(Boolean).join(", ") || owner.businessContact?.directions || "",
-        website: socialLinks.find((item) => String(item.platform).toLowerCase() === "website")?.url || safeHttpUrl(owner.businessContact?.website) || "",
+        call: owner.businessContact?.call || roleProfile?.phoneNumber || "",
+        directions: owner.businessContact?.directions || [roleProfile?.city, roleProfile?.country].filter(Boolean).join(", ") || "",
+        website: safeHttpUrl(owner.businessContact?.website) || socialLinks.find((item) => String(item.platform).toLowerCase() === "website")?.url || "",
       },
     } : {}),
     joinedAt: owner.createdAt,

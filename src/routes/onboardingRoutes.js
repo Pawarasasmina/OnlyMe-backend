@@ -1,3 +1,5 @@
+import rateLimit from 'express-rate-limit';
+import { matchContacts } from '../controllers/onboardingContactsController.js';
 import { Router } from "express";
 import {
   getOnboarding,
@@ -29,6 +31,7 @@ router.put("/interests", putInterests);
 router.put("/account-type", putProfileType);
 router.put("/show-your-face", putFace);
 router.put("/instincts", putInstincts);
+router.post('/contacts/match', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, keyGenerator: req => String(req.user._id), standardHeaders: true, legacyHeaders: false }), matchContacts);
 router.get("/suggestions", getSuggestions);
 router.get("/suggested-people", getSuggestions);
 router.put("/people", putPeople);

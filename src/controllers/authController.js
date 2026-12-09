@@ -1,3 +1,6 @@
+import { createMobileOAuthCode, consumeMobileOAuthCode } from '../services/mobileGoogleService.js';
+import SavedLogin from '../models/SavedLogin.js';
+import { assertSavedLoginUser, createSavedLogin, savedLoginHash, savedLoginToken } from '../services/savedLoginService.js';
 import { assertAccountAge } from "../utils/accountAge.js";
 import { serializeProfileStatus } from "../services/statusService.js";
 import mongoose from "mongoose";
@@ -292,32 +295,60 @@ export const resetPassword = asyncHandler(async (req, res) => {
 });
 
 const googleStateCookie = { httpOnly: true, sameSite: "lax", secure: env.nodeEnv === "production", path: "/api/auth/google", maxAge: 10 * 60 * 1000 };
-const googleFailure = (res, reason) => res.redirect(`${env.clientUrl.replace(/\/+$/u, "")}/login?google_error=${encodeURIComponent(reason)}`);
+const googleMobileCookie = { ...googleStateCookie };
+function mobileGoogleContext(req) {
+  try { const value = jwt.verify(req?.cookies?.googleMobileContext || '', env.refreshSecret); return value.kind === 'mobile-google' ? value : null; } catch { return null; }
+}
+const googleFailure = (res, reason, req) => {
+  const mobile = mobileGoogleContext(req);
+  res.clearCookie('googleMobileContext', googleMobileCookie);
+  return res.redirect(mobile ? 'onlyme://auth/google?error=' + encodeURIComponent(reason) : env.clientUrl.replace(/\/+$/u, '') + '/login?google_error=' + encodeURIComponent(reason));
+};
 
-export const googleLogin = asyncHandler(async (_req, res) => {
+export const exchangeMobileGoogle = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const saved = await consumeMobileOAuthCode(req.body?.code, req.body?.verifier);
+  const user = await User.findById(saved.user);
+  assertSavedLoginUser(user, saved);
+  assertAccountAge(user);
+  const tokens = issueAuthTokens(user);
+  setAuthCookies(res, tokens);
+  await recordAuthAnalytics(req, user, 'LOGIN');
+  return sendResponse(res, 200, 'Google login successful', { user: sanitizeUser(user), ...tokens });
+});
+
+export const googleLogin = asyncHandler(async (req, res) => {
   if (!env.googleClientId || !env.googleClientSecret) throw new ApiError(503, "Google login is not configured");
   const state = crypto.randomBytes(24).toString("base64url");
+  if (req.query.mobile === '1') {
+    const challenge = String(req.query.challenge || '');
+    if (!/^[a-f0-9]{64}$/.test(challenge)) throw new ApiError(400, 'Invalid mobile login challenge');
+    res.cookie('googleMobileContext', jwt.sign({ kind: 'mobile-google', challenge, state }, env.refreshSecret, { expiresIn: '10m' }), googleMobileCookie);
+  } else res.clearCookie('googleMobileContext', googleMobileCookie);
   res.cookie("googleOAuthState", state, googleStateCookie);
   const params = new URLSearchParams({ client_id: env.googleClientId, redirect_uri: env.googleCallbackUrl, response_type: "code", scope: "openid email profile", state, prompt: "select_account" });
   return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 });
 
 export const googleCallback = asyncHandler(async (req, res) => {
+  const fail = reason => googleFailure(res, reason, req);
+  const mobile = mobileGoogleContext(req);
   const state = String(req.query.state || "");
-  if (!state || state !== req.cookies.googleOAuthState || !req.query.code) return googleFailure(res, "Google sign-in could not be verified");
+  if (!state || state !== req.cookies.googleOAuthState || !req.query.code) return fail("Google sign-in could not be verified");
+  if (mobile && mobile.state !== state) return fail('Google sign-in could not be verified');
   res.clearCookie("googleOAuthState", googleStateCookie);
   const tokenResponse = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: String(req.query.code), client_id: env.googleClientId, client_secret: env.googleClientSecret, redirect_uri: env.googleCallbackUrl, grant_type: "authorization_code" }) });
-  if (!tokenResponse.ok) return googleFailure(res, "Google sign-in was rejected");
+  if (!tokenResponse.ok) return fail("Google sign-in was rejected");
   const token = await tokenResponse.json();
   const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${token.access_token}` } });
-  if (!profileResponse.ok) return googleFailure(res, "Google profile could not be loaded");
+  if (!profileResponse.ok) return fail("Google profile could not be loaded");
   const profile = await profileResponse.json();
-  if (!profile.email || profile.email_verified !== true) return googleFailure(res, "Google must provide a verified email address");
+  if (!profile.email || profile.email_verified !== true) return fail("Google must provide a verified email address");
   const email = String(profile.email).trim().toLowerCase();
   let user = await User.findOne({ $or: [{ googleId: profile.sub }, { email }] });
-  if (user?.role === "admin") return googleFailure(res, "Administrator accounts must use password sign-in");
+  if (user?.role === "admin") return fail("Administrator accounts must use password sign-in");
   if (user) {
-    if (user.googleId && user.googleId !== profile.sub) return googleFailure(res, "This email is linked to another Google account");
+    if (user.googleId && user.googleId !== profile.sub) return fail("This email is linked to another Google account");
     user.googleId = profile.sub;
     if (!user.avatar && profile.picture) user.avatar = profile.picture;
     await user.save({ validateModifiedOnly: true });
@@ -330,8 +361,14 @@ export const googleCallback = asyncHandler(async (req, res) => {
   }
   assertAccountAge(user);
   if (user.unsafeRestrictedUntil > new Date()) throw new ApiError(403, "Account temporarily restricted after repeated unsafe meet-up reports. Contact hello@atseen.com for review.", "MEETUP_SAFETY_RESTRICTED");
-  if (user.status !== "active") return googleFailure(res, "This account is not available");
-  if (user.twoFactorEnabled) return googleFailure(res, "This account uses two-factor authentication. Sign in with your password and authenticator code.");
+  if (user.status !== "active") return fail("This account is not available");
+  if (user.twoFactorEnabled) return fail("This account uses two-factor authentication. Sign in with your password and authenticator code.");
+  if (user.loginRestrictedUntil > new Date()) return fail('Account access is restricted');
+  if (mobile) {
+    const code = await createMobileOAuthCode(user, mobile.challenge);
+    res.clearCookie('googleMobileContext', googleMobileCookie);
+    return res.redirect('onlyme://auth/google?code=' + code);
+  }
   const tokens = issueAuthTokens(user);
   setAuthCookies(res, tokens);
   return res.redirect(`${env.clientUrl.replace(/\/+$/u, "")}/login?google=success`);
@@ -424,3 +461,24 @@ export const updateProfileType = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, "Account type updated", { user: sanitizeUser(req.user) });
 });
 
+
+export const saveDeviceLogin = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  return sendResponse(res, 200, 'Login saved', await createSavedLogin(req.user));
+});
+export const resumeDeviceLogin = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const token = savedLoginToken(req.body);
+  const credential = await SavedLogin.findOne({ tokenHash: savedLoginHash(token), expiresAt: { $gt: new Date() } });
+  if (!credential) throw new ApiError(401, 'Please sign in with your password again.');
+  const user = await User.findById(credential.user);
+  assertSavedLoginUser(user, credential); assertAccountAge(user);
+  const tokens = issueAuthTokens(user); setAuthCookies(res, tokens);
+  await recordAuthAnalytics(req, user, 'LOGIN');
+  return sendResponse(res, 200, 'Login successful', { user: sanitizeUser(user), ...tokens });
+});
+export const forgetDeviceLogin = asyncHandler(async (req, res) => {
+  const token = savedLoginToken(req.body);
+  await SavedLogin.deleteOne({ tokenHash: savedLoginHash(token) });
+  return sendResponse(res, 200, 'Saved login removed', {});
+});

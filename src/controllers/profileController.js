@@ -86,7 +86,8 @@ function accountDetails(user) {
     firstName: user.firstName || user.name?.trim().split(/\s+/)[0] || "",
     lastName: user.lastName || user.name?.trim().split(/\s+/).slice(1).join(" ") || "",
     username: user.username,
-    email: user.email,
+    email: user.email || "",
+    phone: user.phone || "",
     role: user.role,
     profileType: user.profileType || "personal",
     businessContactButtons: user.businessContactButtons || [],
@@ -143,7 +144,7 @@ function serializeOwnProfile(user, profile) {
       profileCategory: profile.profileCategory || "Digital creator",
       city: profile.city,
       country: profile.country,
-      phoneNumber: profile.phoneNumber || "",
+      phoneNumber: profile.phoneNumber || user.phone || "",
       whatsapp: profile.whatsapp || "",
       socialLinks: profile.socialLinks || [],
       subscriptionPriceCents: profile.subscriptionPriceCents,
@@ -168,7 +169,7 @@ function serializeOwnProfile(user, profile) {
       bio: profile.bio,
       city: profile.city,
       country: profile.country,
-      phoneNumber: profile.phoneNumber || "",
+      phoneNumber: profile.phoneNumber || user.phone || "",
       whatsapp: profile.whatsapp || "",
       profileVisibility: profile.profileVisibility,
     };
@@ -544,7 +545,7 @@ export const getMyAccountSettings = asyncHandler(async (req, res) => {
       preferredLanguage: profile.preferredLanguage,
       preferredLanguageExplicit: Boolean(profile.uiLanguageSelectedAt),
       timezone: profile.timezone,
-      phoneNumber: profile.phoneNumber || "",
+      phoneNumber: profile.phoneNumber || req.user.phone || "",
     },
   });
 });
@@ -580,7 +581,7 @@ export const updateMyAccountSettings = asyncHandler(async (req, res) => {
       preferredLanguage: profile.preferredLanguage,
       preferredLanguageExplicit: Boolean(profile.uiLanguageSelectedAt),
       timezone: profile.timezone,
-      phoneNumber: profile.phoneNumber || "",
+      phoneNumber: profile.phoneNumber || req.user.phone || "",
     },
   });
 });
