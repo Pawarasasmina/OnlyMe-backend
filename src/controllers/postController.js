@@ -39,6 +39,7 @@ import { getVoiceLanguageName, normalizeVoiceLanguageCode, resolveSupportedVoice
 import { personalizeCandidates } from "../services/recommendationService.js";
 import { syncRepost } from "../services/repostService.js";
 import Repost from "../models/Repost.js";
+import { screenOffPlatform } from "../services/offPlatformFilterService.js";
 
 function pageOptions(req) {
   const page = Math.floor(Number(req.query.page));
@@ -1032,6 +1033,7 @@ export const createPostComment = asyncHandler(async (req, res) => {
   post.comments.push({ user: req.user._id, actorAccountType: req.user.accountType, parentCommentId, text: text || "Voice comment", audio: audio || undefined });
   post.commentCount = post.comments.filter((comment) => !comment.deletedAt && comment.actorAccountType !== "TEST").length;
   await post.save();
+  if (text) void screenOffPlatform({ user: req.user, text, scope: "COMMENT", surface: "wall comment", target: { feedPost: post._id, commentId: post.comments[post.comments.length - 1]?._id } }); // B1
   await trackPostEvent(req, "COMMENT", post._id);
   await populatePostForResponse(post);
   await attachSavedCommentState(post, req.user?._id);

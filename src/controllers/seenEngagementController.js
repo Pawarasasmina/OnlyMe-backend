@@ -21,6 +21,7 @@ import { syncRepost } from "../services/repostService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendCommentResponse as sendResponse } from "../services/commentBadgeService.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
+import { screenOffPlatform } from "../services/offPlatformFilterService.js";
 
 const publishedSeen = async (id, viewer, shareToken = "") => {
   if (!mongoose.isValidObjectId(id)) throw new ApiError(400, "Invalid Seen ID");
@@ -335,7 +336,8 @@ export const commentOnSeen = asyncHandler(async (req, res) => {
     senderId: req.user._id,
   }) : null;
   if (audio) audio.waveform = readWaveform(req.body.waveform);
-  await SeenEngagement.create({ publication: req.params.id, user: req.user._id, actorAccountType: req.user.accountType, type: "COMMENT", text: text || undefined, audio: audio || undefined, parentComment: parentComment?._id });
+  const createdComment = await SeenEngagement.create({ publication: req.params.id, user: req.user._id, actorAccountType: req.user.accountType, type: "COMMENT", text: text || undefined, audio: audio || undefined, parentComment: parentComment?._id });
+  if (text) void screenOffPlatform({ user: req.user, text, scope: "COMMENT", surface: "Seen comment", target: { publication: publication._id, commentId: createdComment._id } }); // B1
   notifyCreatorActivity(req, publication);
   return sendResponse(res, 201, "Comment added", { engagement: await summary(req.params.id, req.user._id) });
 });

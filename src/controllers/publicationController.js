@@ -39,6 +39,7 @@ import { getStarExchangeRate } from "../services/starExchangeService.js";
 import { getActiveRecommendationConfig, personalizeCandidates, recentExposureIds } from "../services/recommendationService.js";
 import { admitWorldWaitlist } from "../services/premiumMembershipService.js";
 import { buildSeenPdf } from "../services/seenPdfService.js";
+import { screenOffPlatform } from "../services/offPlatformFilterService.js";
 
 const page = (req) => ({ page: Math.max(1, Number(req.query.page) || 1), limit: Math.min(50, Math.max(1, Number(req.query.limit) || 20)) });
 const shareUrlFor = (item) => item.visibility === "LINK_ONLY" && item.shareToken ? `${String(env.clientUrl || "").replace(/\/+$/u, "")}/seen/${item._id}?access=${encodeURIComponent(item.shareToken)}` : null;
@@ -701,7 +702,7 @@ export const deleteChapter = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, "Chapter removed", { publication: await removeChapter(req.user._id, req.params.id, req.params.chapterId, req.body) });
 });
 export const reorder = asyncHandler(async (req, res) => sendResponse(res, 200, "Chapters reordered", { publication: await reorderChapters(req.user._id, req.params.id, req.body) }));
-export const submit = asyncHandler(async (req, res) => { const publication = await submitPublication(req.user._id, req.params.id, req.body); return sendResponse(res, 200, publication.status === "PENDING_REVIEW" ? "Publication submitted for admin review" : "Publication published", { publication: serializePublication(publication, req.user), aiBonusGranted: publication.$locals?.aiBonusGranted === true }); });
+export const submit = asyncHandler(async (req, res) => { const publication = await submitPublication(req.user._id, req.params.id, req.body); void screenOffPlatform({ user: req.user, text: [publication.title, publication.summary, publication.description].filter(Boolean).join("\n"), scope: String(publication.kind).includes("WORLD") ? "WORLD" : "SEEN", surface: String(publication.kind).includes("WORLD") ? "World" : "Seen", target: { publication: publication._id } }); /* B1 */ return sendResponse(res, 200, publication.status === "PENDING_REVIEW" ? "Publication submitted for admin review" : "Publication published", { publication: serializePublication(publication, req.user), aiBonusGranted: publication.$locals?.aiBonusGranted === true }); });
 export const resubmit = asyncHandler(async (req, res) => { const publication = await resubmitPublication(req.user._id, req.params.id, req.body); return sendResponse(res, 200, publication.kind === "EXPERIENCE" ? "Experience updated and published" : "Publication resubmitted", { publication: serializePublication(publication, req.user), aiBonusGranted: publication.$locals?.aiBonusGranted === true }); });
 export const startRevision = asyncHandler(async (req, res) => sendResponse(res, 200, "Published revision started", { publication: serializePublication(await startPublishedRevision(req.user._id, req.params.id, req.body), req.user) }));
 export const cancelRevision = asyncHandler(async (req, res) => sendResponse(res, 200, "Published revision canceled", { publication: serializePublication(await cancelPublishedRevision(req.user._id, req.params.id, req.body), req.user) }));
