@@ -79,7 +79,7 @@ export function readWallFeedFilters(query = {}) {
   return { match: and.length ? { $and: and } : {}, sort, near };
 }
 
-export function wallFeedPipeline(match, { sort, near }, blockedIds, page, limit) {
+export function wallFeedPipeline(match, { sort, near, feedBefore }, blockedIds, page, limit) {
   const recent = { "__activity.createdAt": -1, _id: -1, "__activity.shareId": -1 };
   const order = { __solved: 1, ...(sort === "popular" ? { __trustPenalty: 1, __popularity: -1, ...recent } : sort === "nearby" ? { __trustPenalty: 1, __nearby: 1, ...recent } : recent) };
   const publicCount = (field, extra = {}) => ({ $size: { $filter: { input: { $ifNull: [`$${field}`, []] }, as: "entry", cond: { $and: [{ $ne: ["$$entry.actorAccountType", "TEST"] }, ...Object.entries(extra).map(([name, value]) => ({ $eq: [{ $ifNull: [`$$entry.${name}`, null] }, value] }))] } } } });
@@ -107,6 +107,7 @@ export function wallFeedPipeline(match, { sort, near }, blockedIds, page, limit)
     } },
     { $unwind: "$__activities" },
     { $set: { __activity: "$__activities" } },
+    ...(feedBefore ? [{ $match: { "__activity.createdAt": { $lte: feedBefore } } }] : []),
     { $lookup: { from: "users", localField: "__activity.user", foreignField: "_id", as: "__sharers" } },
     { $set: { __sharer: { $arrayElemAt: ["$__sharers", 0] } } },
     { $match: { $or: [{ "__activity.shareId": null }, { "__sharer._id": { $exists: true }, "__sharer.status": { $in: ["active", null] } }] } },

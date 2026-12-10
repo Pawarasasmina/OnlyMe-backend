@@ -1,5 +1,6 @@
 import { businessOfferVisibilityFilter } from "../services/businessPolicyService.js";
-import { getActiveRecommendationConfig, buildViewerSignals, rankCandidates } from "../services/recommendationService.js";
+import { getActiveRecommendationConfig } from "../services/recommendationService.js";
+import { recommendationFeedPage } from "../services/recommendationFeedService.js";
 import { filterExcludedStorySources, getRecommendationExclusions, isRecommendationExcluded } from "../services/recommendationExclusionService.js";
 import { publicWallModerationFilter } from "../services/wallModerationAccess.js";
 import { discoverCardReason } from "../services/discoverReasonService.js";
@@ -74,11 +75,11 @@ const SLIDES_CACHE_TTL = 5 * 60_000;
 const slidesCache = new Map();
 
 function slidesCacheKey(req) {
-  return [req.user?._id, req.query.filter || "for_you", req.query.topic || "", req.query.cursor || "0", req.query.limit || DEFAULT_LIMIT, req.query.search || "", req.discoverEligibilityKey || ""].join(":");
+  return JSON.stringify([String(req.user?._id), req.query.filter || "for_you", req.query.topic || "", req.query.cursor || "0", req.query.limit || DEFAULT_LIMIT, req.query.search || "", req.query.refreshToken || "", req.discoverEligibilityKey || ""]);
 }
 
 function readSlidesCache(req) {
-  if (req.recommendationPreview || req.query.view !== "slides" || req.query.refreshToken) return null;
+  if (req.recommendationPreview || req.query.view !== "slides") return null;
   const key = slidesCacheKey(req);
   const cached = slidesCache.get(key);
   if (!cached || cached.expiresAt <= Date.now()) {
@@ -89,9 +90,18 @@ function readSlidesCache(req) {
 }
 
 function writeSlidesCache(req, data) {
-  if (req.recommendationPreview || req.query.view !== "slides" || req.query.refreshToken) return;
+  if (req.recommendationPreview || req.query.view !== "slides") return;
   if (slidesCache.size >= 200) slidesCache.delete(slidesCache.keys().next().value);
   slidesCache.set(slidesCacheKey(req), { data, expiresAt: Date.now() + SLIDES_CACHE_TTL });
+}
+
+export const discoverCacheTestUtils = { readSlidesCache, writeSlidesCache };
+
+export function discoverRankingQuery(req, filter) {
+  const query = { ...req.query };
+  delete query.cursor;
+  delete query.sessionId;
+  return { ...query, refreshToken: req.query.refreshToken || sessionIdFor(req.user._id, filter), _eligibility: req.discoverEligibilityKey };
 }
 
 export function refreshCachedDiscoverRelationships(data, followedIds) {
@@ -1101,17 +1111,22 @@ export const getDiscover = asyncHandler(async (req, res) => {
   const filteredSlides = requestedTopic && topicCounts.has(requestedTopic)
     ? baseSlides.filter((slide) => (slide.match?.tags || []).some((tag) => cleanText(tag, 40).toLowerCase() === requestedTopic))
     : baseSlides;
-  // `allSlides` is already personalized above with the viewer profile, interests,
-  // location, follow graph and engagement counts. Running the generic
-  // recommendation pipeline here repeated several remote database reads and an
-  // exposure write, pushing a normal Discover load beyond the client's timeout.
-  const signals = await buildViewerSignals(req.user, activeConfig.config);
-  // Rank the full pool before cursor pagination, so later pages remain available.
-  const rankedSlides = rankCandidates(filteredSlides, { config: { ...activeConfig.config, rules: { ...activeConfig.config.rules, batchSize: filteredSlides.length } }, signals, surface: "DISCOVER" });
-  const personalizedSlides = { items: rankedSlides, recommendation: { configVersion: activeConfig.version } };
-  const page = paginateDiscoverRecommendations(personalizedSlides.items, { followedIds, excludedIds: blockedIds, cursor, limit });
-  const pageSlides = page.items.map(publicSlide);
-  const nextCursor = page.nextCursor;
+  // Reuse the bounded ranking/session pipeline used by Seen and Wall. The
+  // cursor changes the page, never the ranking identity. Eligibility changes
+  // invalidate that identity; cached IDs are joined to freshly eligible slides.
+  if (cursor % limit !== 0) throw new ApiError(400, "Invalid Discover cursor for this page size");
+  const rankedPage = await recommendationFeedPage({
+    req: { ...req, query: discoverRankingQuery(req, filter) },
+    surface: "DISCOVER", page: cursor / limit + 1, limit,
+    loadCandidates: async (skip, count) => filteredSlides.slice(skip, skip + count),
+  });
+  const slideById = new Map(filteredSlides.map(slide => [String(slide.id), slide]));
+  const personalizedSlides = { recommendation: rankedPage.recommendation };
+  const pageSlides = rankedPage.entries.flatMap(entry => {
+    const slide = slideById.get(entry.id);
+    return slide ? [{ ...publicSlide(slide), recommendation: entry.recommendation, recommendationBatchId: rankedPage.recommendation.batchId || "" }] : [];
+  });
+  const nextCursor = rankedPage.hasMore ? String(cursor + limit) : null;
   const cityGroups = new Map();
   visibleProfiles.forEach((profile) => {
     const city = cleanText(profile.city, 80);

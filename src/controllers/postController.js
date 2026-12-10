@@ -1,3 +1,5 @@
+import { recommendationFeedPage, feedWindow, feedCutoff } from "../services/recommendationFeedService.js";
+import { getActiveRecommendationConfig } from "../services/recommendationService.js";
 import { assertWallLocationSafety, readWallArea } from "../services/wallMeetupSafetyService.js";
 import User from "../models/User.js";
 import { businessOfferVisibilityFilter, enforceBusinessOffer } from "../services/businessPolicyService.js";
@@ -120,7 +122,7 @@ export function preserveWallTrustOrder(items, rows) {
   return [...items].sort((a, b) => (penalties.get(String(a.id)) || 0) - (penalties.get(String(b.id)) || 0));
 }
 
-export const postControllerTestUtils = { feedFilterQuery, personalizeCandidates, getRecommendationExclusions, businessOfferVisibilityFilter };
+export const postControllerTestUtils = { recommendationFeedPage, getActiveRecommendationConfig, feedFilterQuery, personalizeCandidates, getRecommendationExclusions, businessOfferVisibilityFilter };
 
 async function trackPostEvent(req, eventType, postId, extra = {}) {
   const sessionId = readAnalyticsSessionId(req);
@@ -577,8 +579,25 @@ export const listFeedPosts = asyncHandler(async (req, res) => {
     ...options.match,
     _id: { $nin: [...exclusions.items].map(id => new mongoose.Types.ObjectId(id)) },
   };
-  const [result] = await FeedPost.aggregate(wallFeedPipeline(filter, options, blockedAuthorIds, page, limit)).allowDiskUse(true);
-  const rows = result?.items || [];
+  const rankedFeed = options.sort !== "recent" && req.query.recommend === "1";
+  const config = rankedFeed ? await postControllerTestUtils.getActiveRecommendationConfig() : null;
+  const window = rankedFeed ? feedWindow(page, limit, config.config.rules.candidateLimit) : null;
+  const poolLimit = window ? window.size : limit;
+  const poolPage = window ? window.skip / window.size + 1 : page;
+  const poolOptions = rankedFeed ? { ...options, sort: "recent", feedBefore: feedCutoff(req) } : options;
+  const [result] = await FeedPost.aggregate(wallFeedPipeline(filter, poolOptions, blockedAuthorIds, poolPage, poolLimit)).allowDiskUse(true);
+  const poolRows = result?.items || [];
+  let rows = poolRows, rankedPage = null;
+  if (rankedFeed) {
+    rankedPage = await postControllerTestUtils.recommendationFeedPage({ req, surface: "WALL", page, limit, loadCandidates: async () => {
+      const candidates = await FeedPost.find({ ...filter, _id: { $in: poolRows.map(row => row._id), $nin: [...exclusions.items] } }).select("author context topic postType location createdAt").populate("author", "avatar").lean();
+      const byId = new Map(candidates.map(item => [String(item._id), item]));
+      const items = poolRows.flatMap(row => { const item = byId.get(String(row._id)); return item ? [{ ...item, id: row.__activity?.shareId ? `share-${row.__activity.shareId}` : String(row._id), category: item.topic || item.context, feedCreatedAt: row.__activity?.createdAt }] : []; });
+      return { items, hasMore: result?.total?.[0]?.count > window.skip + window.size };
+    } });
+    const byId = new Map(poolRows.map(row => [String(row.__activity?.shareId ? `share-${row.__activity.shareId}` : row._id), row]));
+    rows = rankedPage.entries.flatMap(entry => byId.has(entry.id) ? [byId.get(entry.id)] : []);
+  }
   const total = result?.total?.[0]?.count || 0;
   const items = rows.length ? await FeedPost.find({ _id: { $in: rows.map((row) => row._id) }, visibility: "public", ...publicWallModerationFilter })
     .populate([
@@ -603,7 +622,8 @@ export const listFeedPosts = asyncHandler(async (req, res) => {
   });
   // Recent is chronological, including after a reload. Recommendation ranking
   // must not replace the database order with older posts or shares.
-  const personalized = options.sort === "recent"
+  const rankedById = new Map(rankedPage?.entries.map(item => [item.id, item.recommendation]) || []);
+  const personalized = rankedPage ? { items: feed.map(item => ({ ...item, recommendation: rankedById.get(String(item.id)) })), recommendation: rankedPage.recommendation } : options.sort === "recent"
     ? { items: filterRecommendationItems(feed, exclusions), recommendation: null }
     : await postControllerTestUtils.personalizeCandidates({ exposureLimit: limit, items: feed, req, surface: "WALL" });
   return sendResponse(res, 200, "Feed posts fetched", {

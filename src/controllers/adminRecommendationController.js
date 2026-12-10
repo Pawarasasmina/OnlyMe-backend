@@ -122,7 +122,7 @@ export const previewRecommendations = asyncHandler(async (req, res) => {
   if (!loaders[surface]) throw new ApiError(400, "Choose a valid recommendation surface");
   const handler = await loaders[surface]();
   // This flag is server-owned; public feed requests cannot turn it on.
-  const previewReq = { user, query: { page: "1", limit: surface === "DISCOVER" ? "8" : "20", sort: "popular", view: surface === "DISCOVER" ? "slides" : undefined, refreshToken: "admin-preview" }, params: {}, headers: {}, recommendationPreview: true };
+  const previewReq = { user, query: { page: "1", limit: surface === "DISCOVER" ? "8" : "20", sort: "popular", recommend: "1", fast: "1", view: surface === "DISCOVER" ? "slides" : undefined, refreshToken: "admin-preview" }, params: {}, headers: {}, recommendationPreview: true };
   const payload = await new Promise((resolve, reject) => {
     const previewRes = { req: previewReq, status() { return this; }, json(body) { resolve(body.data); return this; } };
     handler(previewReq, previewRes, reject);

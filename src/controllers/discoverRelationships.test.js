@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { paginateDiscoverRecommendations, refreshCachedDiscoverRelationships } from "./discoverController.js";
+import { discoverCacheTestUtils, discoverRankingQuery, paginateDiscoverRecommendations, refreshCachedDiscoverRelationships } from "./discoverController.js";
+
+test('Discover refresh tokens isolate cached pages without disabling retry caching', () => {
+  const req = { user: { _id: 'cache-viewer' }, query: { view: 'slides', refreshToken: 'visit-one', limit: 8 }, discoverEligibilityKey: 'eligible-one' };
+  const payload = { recommendations: [{ id: 'first' }] };
+  discoverCacheTestUtils.writeSlidesCache(req, payload);
+  assert.equal(discoverCacheTestUtils.readSlidesCache(req), payload);
+  for (const changed of [
+    { ...req, user: { _id: 'other-viewer' } },
+    { ...req, query: { ...req.query, refreshToken: 'visit-two' } },
+    { ...req, query: { ...req.query, cursor: '8' } },
+    { ...req, discoverEligibilityKey: 'followed-or-blocked' },
+    { ...req, recommendationPreview: true },
+  ]) assert.equal(discoverCacheTestUtils.readSlidesCache(changed), null);
+});
+
+test('Discover cursor and transport session do not change ranking identity', () => {
+  const req = { user: { _id: 'viewer' }, query: { view: 'slides', filter: 'for_you', refreshToken: 'visit', cursor: '0' }, discoverEligibilityKey: 'eligible' };
+  assert.deepEqual(discoverRankingQuery(req, 'for_you'), discoverRankingQuery({ ...req, query: { ...req.query, cursor: '8', sessionId: 'transport-session' } }, 'for_you'));
+  assert.notDeepEqual(discoverRankingQuery(req, 'for_you'), discoverRankingQuery({ ...req, query: { ...req.query, refreshToken: 'fresh' } }, 'for_you'));
+});
 
 test("cached Discover reflects follow and unfollow without mutating cached recommendations", () => {
   const cached = {

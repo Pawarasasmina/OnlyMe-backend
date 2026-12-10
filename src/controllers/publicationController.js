@@ -1,3 +1,4 @@
+import { recommendationFeedPage, feedCutoff } from "../services/recommendationFeedService.js";
 import { getRecommendationExclusions } from "../services/recommendationExclusionService.js";
 import crypto from "node:crypto";
 import Chapter from "../models/Chapter.js";
@@ -867,7 +868,16 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
   if (!req.query.creator) {
     filter.$and = [...(filter.$and || []), { _id: { $nin: [...exclusions.items] }, creator: { $nin: [...exclusions.accounts] } }];
   }
-  const recommendationConfig = !fastFeed && req.user?._id && !req.query.creator ? await getActiveRecommendationConfig() : null;
+  const rankedFeed = req.query.recommend === "1" && req.user?._id && !req.query.creator && req.query.tab !== "friends";
+  const recommendationConfig = !rankedFeed && !fastFeed && req.user?._id && !req.query.creator ? await getActiveRecommendationConfig() : null;
+  let rankedPage = null;
+  if (rankedFeed) filter.publishedAt = { $lte: feedCutoff(req) };
+  if (rankedFeed) {
+    rankedPage = await recommendationFeedPage({ req, surface: "SEEN", page: paging.page, limit: paging.limit, loadCandidates: async (skip, limit) => {
+      const rows = await Publication.find(filter).select("creator publishedAt publishedSnapshot.metadata.category publishedSnapshot.metadata.tags publishedSnapshot.metadata.language").sort({ publishedAt: -1, _id: -1 }).skip(skip).limit(limit).populate("creator", "avatar").lean();
+      return rows.map(row => ({ ...row, ...row.publishedSnapshot?.metadata }));
+    } });
+  }
   // The configured recommendation pool can be much larger than a feed page.
   // Every candidate below is enriched with chapters, signed media, reactions,
   // comments, memberships and paid-Seen links, so loading the full pool blocks
@@ -878,7 +888,8 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
   const candidateLimit = recommendationConfig
     ? Math.min(configuredCandidateLimit, Math.max(24, paging.limit * 2))
     : paging.limit;
-  const items = await Publication.find(filter).sort({ publishedAt: -1, _id: -1 }).skip(recommendationConfig ? 0 : (paging.page - 1) * paging.limit).limit(candidateLimit).populate("creator", "name username avatar isVerified activeStatus").populate("series", "name").lean();
+  const hydrateFilter = rankedPage ? { $and: [filter, { _id: { $in: rankedPage.entries.map(item => item.id) } }] } : filter;
+  const items = await Publication.find(hydrateFilter).sort({ publishedAt: -1, _id: -1 }).skip(rankedPage || recommendationConfig ? 0 : (paging.page - 1) * paging.limit).limit(rankedPage ? paging.limit : candidateLimit).populate("creator", "name username avatar isVerified activeStatus").populate("series", "name").lean();
   if (!fastFeed) await attachEntityMetadata(items, req.user || null);
   const publicationIds = items.map((item) => item._id);
   const creatorIds = [...new Set(items.map((item) => String(item.creator?._id || item.creator)).filter(Boolean))];
@@ -993,7 +1004,8 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
     }
   }
   const personalized = recommendationConfig ? await personalizeCandidates({ items: itemsWithEngagement, req, surface: "SEEN" }) : { items: itemsWithEngagement, recommendation: null };
-  let renderedItems = personalized.items.slice(0, paging.limit);
+  const hydratedById = new Map(itemsWithEngagement.map(item => [String(item.id || item._id), item]));
+  let renderedItems = rankedPage ? rankedPage.entries.flatMap(entry => { const item = hydratedById.get(entry.id); return item ? [{ ...item, recommendation: entry.recommendation }] : []; }) : personalized.items.slice(0, paging.limit);
   if (!fastFeed && !req.query.creator && renderedItems.length) {
     const paidRows = await Publication.find({
       _id: { $nin: [...exclusions.items] },
@@ -1015,7 +1027,7 @@ export const listPublishedSeens = asyncHandler(async (req, res) => {
       return { ...item, moreFrom: { id: String(paid._id), title: paid.publishedSnapshot?.metadata?.title || "Paid Seen", priceStars: paid.publishedSnapshot?.metadata?.pricing?.starsAmount || 0 } };
     });
   }
-  return sendResponse(res, 200, "Published Seens fetched", { items: renderedItems, recommendation: personalized.recommendation, pagination: { ...paging, hasMore: !recommendationConfig && items.length === paging.limit } });
+  return sendResponse(res, 200, "Published Seens fetched", { items: renderedItems, recommendation: rankedPage?.recommendation || personalized.recommendation, pagination: { ...paging, hasMore: rankedPage ? rankedPage.hasMore : !recommendationConfig && items.length === paging.limit } });
 });
 export const getPublishedPublication = asyncHandler(async (req, res) => {
   const publication = await Publication.findById(req.params.id).select("+shareToken").populate("creator", "name username avatar isVerified status").populate("series", "name").lean();
