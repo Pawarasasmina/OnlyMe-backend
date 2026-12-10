@@ -403,7 +403,7 @@ export const uploadWorldCover = asyncHandler(async (req, res) => {
   let publication = await ownerWorld(req.user._id, req.params.id);
   publication = await startWorldRevisionIfPublished(req.user._id, publication);
   const mediaType = String(req.file.mimetype || "").startsWith("video/") ? "VIDEO" : "IMAGE";
-  const uploaded = await uploadPublicationFile({ file: req.file, creatorId: req.user._id, publicationId: publication._id, chapterId: "root", blockId: "cover", mediaType });
+  const uploaded = await uploadPublicationFile({ file: req.file, creatorId: req.user._id, publicationId: publication._id, chapterId: "root", blockId: "cover", mediaType, coverCrop: req.body.coverCrop, coverTrim: req.body.coverTrim });
   if (mediaType === "VIDEO" && Number(uploaded.duration) > 30.1) {
     await deletePublicationFile(uploaded).catch(() => {});
     throw new ApiError(400, "World cover videos must be 30 seconds or shorter");

@@ -4,12 +4,13 @@ import { env } from "../config/env.js";
 import ProfileMedia from "../models/ProfileMedia.js";
 import ApiError from "../utils/ApiError.js";
 import { ownsStoragePath } from "./storageBrand.js";
+import { worldCoverCropTransforms, worldCoverTrimTransforms } from "./worldCoverCrop.js";
 
 cloudinary.config({ cloud_name: env.cloudinaryCloudName, api_key: env.cloudinaryApiKey, api_secret: env.cloudinaryApiSecret, secure: true });
 const configured = () => { if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) throw new ApiError(503, "Cloudinary publication storage is not configured"); };
 const mediaRule = (type) => type === "IMAGE" ? { resourceType: "image", formats: ["jpg", "jpeg", "png", "webp"] } : ["VIDEO"].includes(type) ? { resourceType: "video", formats: ["mp4", "mov", "webm"] } : ["AUDIO", "VOICE"].includes(type) ? { resourceType: "video", formats: ["mp3", "wav", "aac", "flac", "webm", "ogg", "mp4", "m4a"] } : null;
 
-export async function uploadPublicationFile({ blockId, chapterId, creatorId, file, mediaType, publicationId, soundtrackAssetId = "" }) {
+export async function uploadPublicationFile({ blockId, chapterId, creatorId, file, mediaType, publicationId, soundtrackAssetId = "", coverCrop, coverTrim }) {
   configured(); const rule = mediaRule(mediaType); if (!rule || !file?.path) throw new ApiError(400, "Valid publication media is required");
   const folder = `atseen/publications/${creatorId}/${publicationId}/${chapterId}/${blockId}`;
   const videoTransformation = soundtrackAssetId
@@ -19,7 +20,7 @@ export async function uploadPublicationFile({ blockId, chapterId, creatorId, fil
       { flags: "layer_apply" },
     ]
     : [{ width: 1920, height: 1080, crop: "limit" }];
-  try { const asset = await cloudinary.uploader.upload(file.path, { resource_type: rule.resourceType, type: "authenticated", folder, allowed_formats: rule.formats, timeout: 300_000, ...(mediaType === "VIDEO" ? { transformation: videoTransformation } : {}), context: { purpose: "publication", creator: String(creatorId), publication: String(publicationId), chapter: String(chapterId), block: String(blockId) } }); const format=String(asset.format||"").toLowerCase();return { assetId: asset.public_id, resourceType: asset.resource_type, mediaType, format, bytes: asset.bytes, width: asset.width, height: asset.height, duration: asset.duration, secureUrl: cloudinary.url(asset.public_id,{secure:true,sign_url:true,type:"authenticated",resource_type:asset.resource_type,format:format||undefined}) }; }
+  try { const coverTransformation = worldCoverCropTransforms(coverCrop); const trimTransformation = worldCoverTrimTransforms(coverTrim); if (trimTransformation.length && mediaType !== "VIDEO") throw new ApiError(400, "Only video covers can be trimmed"); const asset = await cloudinary.uploader.upload(file.path, { resource_type: rule.resourceType, type: "authenticated", folder, allowed_formats: rule.formats, timeout: 300_000, ...(coverTransformation.length || trimTransformation.length ? { transformation: [...trimTransformation, ...(coverTransformation.length ? coverTransformation : videoTransformation)] } : mediaType === "VIDEO" ? { transformation: videoTransformation } : {}), context: { purpose: "publication", creator: String(creatorId), publication: String(publicationId), chapter: String(chapterId), block: String(blockId) } }); const format=String(asset.format||"").toLowerCase();return { assetId: asset.public_id, resourceType: asset.resource_type, mediaType, format, bytes: asset.bytes, width: asset.width, height: asset.height, duration: asset.duration, secureUrl: cloudinary.url(asset.public_id,{secure:true,sign_url:true,type:"authenticated",resource_type:asset.resource_type,format:format||undefined}) }; }
   finally { await fs.unlink(file.path).catch(() => {}); }
 }
 
