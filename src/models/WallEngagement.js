@@ -1,6 +1,7 @@
+import { POST_REACTIONS } from '../constants/postConstants.js';
 import mongoose from "mongoose";
 import { ACCOUNT_TYPES, DEFAULT_ACCOUNT_TYPE } from "../constants/accountTypeConstants.js";
-export const WALL_REACTIONS = ["like", "love", "care", "haha", "wow", "sad", "angry"];
+export const WALL_REACTIONS = [...new Set([...POST_REACTIONS, "haha", "angry"])];
 const schema = new mongoose.Schema({
   post: { type: mongoose.Schema.Types.ObjectId, ref: "WallPost", required: true, index: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },

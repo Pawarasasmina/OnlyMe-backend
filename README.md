@@ -1,6 +1,6 @@
-# OnlyMe Backend
+# Atseen Backend
 
-Express API starter for the OnlyMe platform.
+Express API starter for the Atseen platform.
 
 ## Scripts
 

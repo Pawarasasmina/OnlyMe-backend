@@ -32,7 +32,9 @@ test("posts and publications can carry structured attached entity refs", () => {
 
 test("Wall reactions support the complete picker while preserving one reaction per user", () => {
   assert.deepEqual(WallEngagement.schema.path("reaction").enumValues, WALL_REACTIONS);
-  assert.deepEqual(WALL_REACTIONS, ["like", "love", "care", "haha", "wow", "sad", "angry"]);
+  for (const key of SEEN_REACTIONS) assert.ok(WALL_REACTIONS.includes(key === "INSIGHTFUL" ? "fire" : key.toLowerCase()), `Wall must accept Seen reaction ${key}`);
+  for (const key of ["care", "haha", "angry"]) assert.ok(WALL_REACTIONS.includes(key));
+  assert.deepEqual(WallShareEngagement.schema.path("reaction").enumValues, WALL_REACTIONS);
   assert.ok(WallEngagement.schema.indexes().some(([, options]) => options.name === "unique_wall_reaction" && options.unique));
 });
 
