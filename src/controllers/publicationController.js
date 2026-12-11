@@ -1,3 +1,4 @@
+import { publishedSnapshotUsesMedia } from '../services/publicationRevisionMedia.js';
 import { recommendationFeedPage, feedCutoff } from "../services/recommendationFeedService.js";
 import { getRecommendationExclusions } from "../services/recommendationExclusionService.js";
 import crypto from "node:crypto";
@@ -806,7 +807,7 @@ export const removeMedia = asyncHandler(async (req, res) => {
   const media = publication[field];
   const updated = await Publication.findOneAndUpdate({ _id: publication._id, creator: req.user._id, status: publication.status, statusVersion }, { $unset: { [field]: 1 }, $inc: { statusVersion: 1, draftVersion: 1 } }, { new: true });
   if (!updated) throw new ApiError(409, "Publication changed while removing media");
-  await deletePublicationFile(media).catch(() => {});
+  if (!publishedSnapshotUsesMedia(publication.publishedSnapshot, media?.assetId)) await deletePublicationFile(media).catch(() => {});
   return sendResponse(res, 200, `${purpose.toLowerCase()} media removed`, { publication: { id: updated._id, statusVersion: updated.statusVersion, draftVersion: updated.draftVersion } });
 });
 export const listPublishedSeens = asyncHandler(async (req, res) => {
