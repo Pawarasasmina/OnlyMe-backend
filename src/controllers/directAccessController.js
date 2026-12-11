@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import CreatorProfile from "../models/CreatorProfile.js";
 import DAWindow from "../models/DAWindow.js";
+import { directAccessWaitingFilter } from "../services/directAccessWaiting.js";
 import Message from "../models/Message.js";
 import Wallet from "../models/Wallet.js";
 import PremiumMembership from "../models/PremiumMembership.js";
@@ -225,11 +226,11 @@ export const replyToFreeFanFollowup = asyncHandler(async (req, res) => {
 export const listDirectAccessWindows = asyncHandler(async (req, res) => {
   const filter = { $or: [{ creator: req.user._id }, { fan: req.user._id }] };
   if (req.query.status) filter.status = String(req.query.status).toUpperCase();
-  const windows = await DAWindow.find(filter)
+  const [windows, waitingCount] = await Promise.all([DAWindow.find(filter)
     .sort({ createdAt: -1 })
     .limit(Math.min(Math.max(Number(req.query.limit) || 50, 1), 100))
     .populate("fan creator", "name username avatar")
-    .lean();
+    .lean(), DAWindow.countDocuments(directAccessWaitingFilter(req.user._id))]);
   const windowIds = windows.map((item) => item._id);
   const windowMessages = await Message.find({
     directAccessWindow: { $in: windowIds },
@@ -252,6 +253,7 @@ export const listDirectAccessWindows = asyncHandler(async (req, res) => {
     });
   });
   return sendResponse(res, 200, "Direct Access windows fetched", {
+    waitingCount,
     windows: windows.map((window) => ({
       ...serializeDAWindow(window),
       questionQuote: firstFanMessageByWindow.get(String(window._id)) || "",
