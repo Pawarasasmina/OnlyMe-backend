@@ -129,7 +129,8 @@ export const replySupportTicket = asyncHandler(async (req, res) => {
   ticket.assignedTo ||= req.user._id;
   ticket.lastActivityAt = now;
   await ticket.save();
-  await Notification.create({ user: ticket.user, type: "support_reply", title: "@seen support replied", message: text.slice(0, 2000), dedupeKey: `support-reply:${ticket._id}:${ticket.messages.length}` });
+  const statusText = { WAITING: "We replied — tap to answer", SOLVED: "Marked as solved — tap to reply if you still need help", NEW: "We replied" }[status];
+  await Notification.create({ user: ticket.user, type: "support_reply", title: `@seen support: ${statusText}`, message: text.slice(0, 2000), dedupeKey: `support-reply:${ticket._id}:${ticket.messages.length}`, metadata: { actionUrl: `/settings/support/report?ticket=${ticket._id}`, ticketId: String(ticket._id), status } });
   await audit(req, "SUPPORT_TICKET_REPLIED", ticket, "Replied to support request", before, { status });
   await ticket.populate([{ path: "user", select: "name username email accountType status" }, { path: "assignedTo", select: "name" }, { path: "messages.author", select: "name" }]);
   return sendResponse(res, 200, "Reply sent", { ticket: serializeForAdmin(ticket.toObject()) });

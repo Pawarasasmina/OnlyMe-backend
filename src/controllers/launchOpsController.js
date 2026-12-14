@@ -44,6 +44,11 @@ async function resolveBoostTarget(targetType, rawTarget) {
     if (!user) throw new ApiError(404, "Creator not found. Use their @username");
     return { targetId: user._id, creator: user._id, label: `@${user.username}` };
   }
+  if (targetType === "WALL_NOTE") {
+    const note = mongoose.isValidObjectId(target) ? await FeedPost.findOne({ _id: target, status: "published", deletedAt: null }).select("author text postType").lean() : null;
+    if (!note) throw new ApiError(404, "Wall note not found");
+    return { targetId: note._id, creator: note.author, label: `${note.postType ? `${note.postType}: ` : ""}${String(note.text || "").slice(0, 80)}` };
+  }
   const publication = mongoose.isValidObjectId(target) ? await Publication.findById(target).select("creator kind title status").lean() : null;
   if (!publication) throw new ApiError(404, `${targetType === "WORLD" ? "World" : "Seen"} not found. Paste its ID from the admin page or link`);
   const isWorld = ["WORLD", "PREMIUM_WORLD"].includes(publication.kind);
@@ -68,7 +73,7 @@ export const listDiscoverBoosts = asyncHandler(async (req, res) => {
 
 export const createDiscoverBoost = asyncHandler(async (req, res) => {
   const targetType = clean(req.body.targetType, 20).toUpperCase();
-  if (!["CREATOR", "WORLD", "SEEN"].includes(targetType)) throw new ApiError(400, "Choose creator, World or Seen");
+  if (!["CREATOR", "WORLD", "SEEN", "WALL_NOTE"].includes(targetType)) throw new ApiError(400, "Choose creator, World, Seen or Wall note");
   const days = Math.min(90, Math.max(1, Math.floor(Number(req.body.days) || 7)));
   const weight = Math.min(10, Math.max(1, Math.floor(Number(req.body.weight) || 3)));
   const pinned = req.body.pinned === true || req.body.pinned === "true";
@@ -80,6 +85,29 @@ export const createDiscoverBoost = asyncHandler(async (req, res) => {
   await audit(req, pinned ? "DISCOVER_PIN_CREATED" : "DISCOVER_BOOST_CREATED", "DISCOVER_BOOST", boost._id, note || `${pinned ? "Pinned" : "Boosted"} ${resolved.label} for ${days} days`, null, { targetType, targetId: String(resolved.targetId), weight, pinned, days });
   await boost.populate([{ path: "creator", select: "name username avatar" }, { path: "createdBy", select: "name" }]);
   return sendResponse(res, 201, pinned ? "Pinned to Discover" : "Boost started", { boost: serializeBoost(boost.toObject()) });
+});
+
+// Picker for the Boost form: search by name / @username / title / note text instead of pasting IDs.
+export const searchBoostTargets = asyncHandler(async (req, res) => {
+  const type = clean(req.query.type, 20).toUpperCase();
+  const q = clean(req.query.q, 80);
+  if (q.length < 2) return sendResponse(res, 200, "Type at least 2 letters", { items: [] });
+  const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  let items = [];
+  if (type === "CREATOR") {
+    const users = await User.find({ role: { $ne: "admin" }, status: "active", $or: [{ name: pattern }, { username: pattern }] }).select("name username avatar creatorApprovalStatus").sort({ creatorApprovalStatus: 1 }).limit(10).lean();
+    items = users.map((user) => ({ id: String(user._id), title: user.name || user.username, subtitle: `@${user.username}${user.creatorApprovalStatus === "approved" ? " · creator" : ""}`, image: user.avatar || "" }));
+  } else if (type === "WORLD" || type === "SEEN") {
+    const kinds = type === "WORLD" ? ["WORLD", "PREMIUM_WORLD"] : ["SEEN"];
+    const owners = await User.find({ $or: [{ name: pattern }, { username: pattern }] }).select("_id").limit(20).lean();
+    const pubs = await Publication.find({ kind: { $in: kinds }, status: "PUBLISHED", $or: [{ title: pattern }, { creator: { $in: owners.map((o) => o._id) } }] }).select("title kind creator coverMedia publishedAt").populate("creator", "username").sort({ publishedAt: -1 }).limit(10).lean();
+    items = pubs.map((pub) => ({ id: String(pub._id), title: pub.title || (type === "WORLD" ? "Untitled World" : "Seen"), subtitle: `@${pub.creator?.username || ""}${pub.publishedAt ? ` · ${new Date(pub.publishedAt).toISOString().slice(0, 10)}` : ""}`, image: pub.coverMedia?.url || "" }));
+  } else if (type === "WALL_NOTE") {
+    const owners = await User.find({ $or: [{ name: pattern }, { username: pattern }] }).select("_id").limit(20).lean();
+    const notes = await FeedPost.find({ status: "published", deletedAt: null, visibility: "public", $or: [{ text: pattern }, { author: { $in: owners.map((o) => o._id) } }] }).select("text postType author createdAt").populate("author", "username").sort({ createdAt: -1 }).limit(10).lean();
+    items = notes.map((note) => ({ id: String(note._id), title: String(note.text || "").slice(0, 90) || "(no text)", subtitle: `@${note.author?.username || ""}${note.postType ? ` · ${note.postType}` : ""} · ${new Date(note.createdAt).toISOString().slice(0, 10)}` }));
+  }
+  return sendResponse(res, 200, "Results", { items });
 });
 
 export const endDiscoverBoost = asyncHandler(async (req, res) => {
@@ -133,7 +161,7 @@ export const reviewDream = asyncHandler(async (req, res) => {
     REJECT: ["Your Dream needs changes", note],
     PAUSE: ["Gifts on your Dream are paused", note || "We're taking a closer look. You'll hear from us soon."],
   };
-  await Notification.create({ user: dream.creator, type: "dream_review", title: messages[decision][0], message: messages[decision][1], severity: decision === "APPROVE" ? "info" : "warning", dedupeKey: `dream-review:${dream._id}:${dream.reviewedAt.getTime()}` });
+  await Notification.create({ metadata: { actionUrl: "/profile/dream" }, user: dream.creator, type: "dream_review", title: messages[decision][0], message: messages[decision][1], severity: decision === "APPROVE" ? "info" : "warning", dedupeKey: `dream-review:${dream._id}:${dream.reviewedAt.getTime()}` });
   await audit(req, `DREAM_${map[decision]}`, "DREAM", dream._id, note || `Dream ${map[decision].toLowerCase()}`, before, { reviewStatus: dream.reviewStatus }, { creatorId: String(dream.creator) });
   await dream.populate([{ path: "creator", select: "name username avatar" }]);
   return sendResponse(res, 200, `Dream ${map[decision].toLowerCase()}`, { dream: serializeDreamForReview(dream.toObject()) });
@@ -297,11 +325,11 @@ export const getOwnerDailyView = asyncHandler(async (req, res) => {
 // =====================================================================
 // B22 — Buy & Sell rules settings
 // =====================================================================
-export const getBuySellRules = asyncHandler(async (_req, res) => sendResponse(res, 200, "Buy & Sell rules fetched", { rules: await buySellRules(), prohibited: PROHIBITED_CATEGORIES }));
+export const getBuySellRules = asyncHandler(async (_req, res) => { const rules = await buySellRules(); return sendResponse(res, 200, "Buy & Sell rules fetched", { rules, prohibited: rules.categories, defaults: PROHIBITED_CATEGORIES }); });
 
 export const updateBuySellRules = asyncHandler(async (req, res) => {
   const before = await buySellRules();
   const rules = await saveBuySellRules(req.body, req.user._id);
   await audit(req, "BUY_SELL_RULES_UPDATED", "PLATFORM_SETTING", "wall-buy-sell-rules", clean(req.body.reason, 500) || "Buy & Sell rules updated", before, rules);
-  return sendResponse(res, 200, "Buy & Sell rules saved", { rules, prohibited: PROHIBITED_CATEGORIES });
+  return sendResponse(res, 200, "Buy & Sell rules saved", { rules, prohibited: rules.categories, defaults: PROHIBITED_CATEGORIES });
 });

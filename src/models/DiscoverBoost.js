@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 
 // B4: lift a launch creator, World or Seen in Discover for N days, or pin a creator to the top.
 const schema = new mongoose.Schema({
-  targetType: { type: String, enum: ["CREATOR", "WORLD", "SEEN"], required: true },
+  targetType: { type: String, enum: ["CREATOR", "WORLD", "SEEN", "WALL_NOTE"], required: true },
   targetId: { type: mongoose.Schema.Types.ObjectId, required: true },
   creator: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
   label: { type: String, trim: true, maxlength: 140, default: "" },

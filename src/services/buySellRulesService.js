@@ -35,7 +35,16 @@ export async function buySellRules() {
     maxPrice: Math.max(1, Number(value.maxPrice) || DEFAULT_BUY_SELL_RULES.maxPrice),
     extraKeywords: (Array.isArray(value.extraKeywords) ? value.extraKeywords : []).map((item) => String(item).trim().toLowerCase()).filter(Boolean).slice(0, 300),
     repeatSellerHolds: Math.max(1, Number(value.repeatSellerHolds) || DEFAULT_BUY_SELL_RULES.repeatSellerHolds),
+    categories: cleanCategories(value.categories),
   };
+}
+
+// Admins can edit each built-in word list; a category not saved yet uses the defaults above.
+const cleanWords = (list) => [...new Set((Array.isArray(list) ? list : String(list || "").split(/[\n,]/)).map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 2 && item.length <= 60))].slice(0, 300);
+export function cleanCategories(saved) {
+  const out = {};
+  for (const [key, words] of Object.entries(PROHIBITED_CATEGORIES)) out[key] = saved && Object.prototype.hasOwnProperty.call(saved, key) ? cleanWords(saved[key]) : [...words];
+  return out;
 }
 
 export async function saveBuySellRules(input = {}, updatedBy = null) {
@@ -43,15 +52,17 @@ export async function saveBuySellRules(input = {}, updatedBy = null) {
   const maxPrice = Math.max(minPrice + 1, Math.floor(Number(input.maxPrice) || DEFAULT_BUY_SELL_RULES.maxPrice));
   const extraKeywords = [...new Set((Array.isArray(input.extraKeywords) ? input.extraKeywords : String(input.extraKeywords || "").split(/[\n,]/)).map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 2 && item.length <= 60))].slice(0, 300);
   const repeatSellerHolds = Math.min(10, Math.max(1, Math.floor(Number(input.repeatSellerHolds) || DEFAULT_BUY_SELL_RULES.repeatSellerHolds)));
-  const value = { minPrice, maxPrice, extraKeywords, repeatSellerHolds };
+  const current = (await PlatformSetting.findOne({ key: BUY_SELL_SETTING_KEY }).lean())?.value || {};
+  const categories = cleanCategories(input.categories && typeof input.categories === "object" ? input.categories : current.categories);
+  const value = { minPrice, maxPrice, extraKeywords, repeatSellerHolds, categories };
   await PlatformSetting.findOneAndUpdate({ key: BUY_SELL_SETTING_KEY }, { $set: { value, updatedBy } }, { upsert: true, new: true, runValidators: true });
   return value;
 }
 
-export function findProhibitedItems(text, extraKeywords = []) {
+export function findProhibitedItems(text, extraKeywords = [], categories = PROHIBITED_CATEGORIES) {
   const normalized = ` ${String(text || "").toLowerCase().replace(/\s+/g, " ")} `;
   const matches = [];
-  for (const [category, words] of Object.entries(PROHIBITED_CATEGORIES)) {
+  for (const [category, words] of Object.entries(categories || PROHIBITED_CATEGORIES)) {
     for (const word of words) if (keywordPattern(word).test(normalized)) matches.push({ category, word });
   }
   for (const word of extraKeywords) if (keywordPattern(word).test(normalized)) matches.push({ category: "ADMIN_LIST", word });
@@ -69,7 +80,7 @@ export function priceOutsideRange(price, rules) {
 export async function checkBuySellRules({ userId, postType, text, price, rules = null }) {
   if (postType !== BUY_SELL_POST_TYPE) return null;
   const active = rules || await buySellRules();
-  const prohibited = findProhibitedItems(text, active.extraKeywords);
+  const prohibited = findProhibitedItems(text, active.extraKeywords, active.categories);
   const priceHeld = priceOutsideRange(price, active);
   if (!prohibited.length && !priceHeld) return null;
   const earlierHolds = userId ? await FeedPost.countDocuments({ author: userId, postType: BUY_SELL_POST_TYPE, moderationReason: "BUY_SELL_RULES", createdAt: { $gte: new Date(Date.now() - 30 * DAY) } }) : 0;

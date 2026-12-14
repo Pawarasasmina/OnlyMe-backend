@@ -24,3 +24,9 @@ test("only Buy & Sell notes are checked", async () => {
   assert.equal(held.buySellRules, true);
   assert.match(buySellHoldSummary(held), /counterfeits/);
 });
+
+test("edited word lists replace the built-in ones", async () => {
+  const custom = { ...rules, categories: { ALCOHOL: [], COUNTERFEITS: ["first copy"] } };
+  assert.equal(await checkBuySellRules({ postType: "Buy & Sell", text: "Wine glasses set", price: 50, rules: custom }), null);
+  assert.ok(await checkBuySellRules({ postType: "Buy & Sell", text: "First copy bag", price: 50, rules: custom }));
+});

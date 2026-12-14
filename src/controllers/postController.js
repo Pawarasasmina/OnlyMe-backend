@@ -9,6 +9,7 @@ import { canReadWallNote, publicWallModerationFilter } from "../services/wallMod
 import { wallViewCount } from "../services/wallViewCount.js";
 import { assertNotExactWallCopy, cleanupWallFiles, creationKey, reserveWallCreation, validateWallCreation, validateWallPublishingText, findRecentWallCopy, queueWallCopyReview, registerWallEdit, wallFingerprint } from "../services/wallCreationService.js";
 import { checkBuySellRules, queueBuySellReview } from "../services/buySellRulesService.js";
+import { activeDiscoverBoosts, orderWithBoosts } from "../services/discoverBoostService.js";
 import { wallActiveExpression, wallClosedReason, wallBumpExpression, wallCanBump, wallExpiresAt, wallLifetimeDays, wallNeedsExpiryPrompt, wallPromptKind, wallLifecycleStatus } from "../services/wallLifecycleService.js";
 import { prepareWallVoiceTranscript } from "../services/transcriptionService.js";
 import { isRequestWallPost, wallResolutionTarget } from "../services/wallResolutionService.js";
@@ -561,6 +562,25 @@ export const getWallNeedCounts = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, "Wall need counts fetched", { counts, topicCounts, previews: Object.fromEntries(Object.keys(previewMatches).map((key) => [key, result[`preview_${key}`] || []])), location: String(req.query.location || req.query.near || "").trim().slice(0, 120) });
 });
 
+// B4: boosted / pinned Wall notes lead page 1 of the Wall (only when they match the viewer's current filter),
+// and are not repeated on later pages. The "Recent" sort stays purely chronological.
+async function withBoostedWallNotes(items, { page, filter, viewer, recent }) {
+  if (recent) return items;
+  const boosts = (await activeDiscoverBoosts().catch(() => [])).filter((boost) => boost.targetType === "WALL_NOTE");
+  if (!boosts.length) return items;
+  const ids = new Set(boosts.map((boost) => String(boost.targetId)));
+  const rest = items.filter((item) => !ids.has(String(item.id)));
+  if (page !== 1) return rest;
+  const posts = await FeedPost.find({ $and: [filter, { _id: { $in: [...ids].map((id) => new mongoose.Types.ObjectId(id)) } }, { visibility: "public", ...publicWallModerationFilter }] })
+    .populate([{ path: "author", select: "name username avatar isVerified" }, { path: "comments.user", select: "name username avatar isVerified" }, { path: "reactions.user", select: "name username avatar isVerified" }]).lean();
+  if (!posts.length) return rest;
+  await attachSavedCommentState(posts, viewer?._id);
+  await attachEntityMetadata(posts, viewer || null);
+  const weightByPost = boosts.map((boost) => ({ ...boost, creator: String(boost.targetId) }));
+  const ordered = orderWithBoosts(posts.map((post) => ({ post, creator: { id: String(post._id) } })), weightByPost).map((entry) => ({ ...serializePostFeedItem(entry.post, viewer), featured: true }));
+  return [...ordered, ...rest];
+}
+
 export const listFeedPosts = asyncHandler(async (req, res) => {
   const exclusions = await postControllerTestUtils.getRecommendationExclusions();
   const { page, limit } = pageOptions(req);
@@ -627,8 +647,9 @@ export const listFeedPosts = asyncHandler(async (req, res) => {
   const personalized = rankedPage ? { items: feed.map(item => ({ ...item, recommendation: rankedById.get(String(item.id)) })), recommendation: rankedPage.recommendation } : options.sort === "recent"
     ? { items: filterRecommendationItems(feed, exclusions), recommendation: null }
     : await postControllerTestUtils.personalizeCandidates({ exposureLimit: limit, items: feed, req, surface: "WALL" });
+  const wallItems = await withBoostedWallNotes(options.sort === "recent" ? personalized.items : preserveWallTrustOrder(personalized.items, rows), { page, filter, viewer: req.user, recent: options.sort === "recent" });
   return sendResponse(res, 200, "Feed posts fetched", {
-    items: options.sort === "recent" ? personalized.items : preserveWallTrustOrder(personalized.items, rows),
+    items: wallItems,
     recommendation: personalized.recommendation,
     pagination: { page, limit, total, pages: Math.ceil(total / limit) },
   });

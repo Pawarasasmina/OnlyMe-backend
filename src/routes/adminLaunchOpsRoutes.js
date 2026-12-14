@@ -3,7 +3,7 @@ import { requireAdminPermission, requireAdminRole, effectiveAdminRole } from "..
 import { permissionsForRole } from "../services/adminPermissionService.js";
 import ApiError from "../utils/ApiError.js";
 import { getSupportTicket, listSupportTickets, replySupportTicket, setSupportTicketStatus } from "../controllers/supportTicketController.js";
-import { createDiscoverBoost, endDiscoverBoost, getBuySellRules, getOwnerDailyView, listChildSafetyCases, listDiscoverBoosts, listDreamsForReview, markChildSafety, reviewDream, updateBuySellRules, updateChildSafetyAuthority } from "../controllers/launchOpsController.js";
+import { searchBoostTargets, createDiscoverBoost, endDiscoverBoost, getBuySellRules, getOwnerDailyView, listChildSafetyCases, listDiscoverBoosts, listDreamsForReview, markChildSafety, reviewDream, updateBuySellRules, updateChildSafetyAuthority } from "../controllers/launchOpsController.js";
 
 // Batch 2 admin tools: A16 support inbox, B4 boosts, B23 Dream review, A8 child safety, B25 owner view, B22 Buy & Sell rules.
 // Mounted under /admin after protect + 2FA (see routes/index.js).
@@ -30,6 +30,7 @@ router.post("/support-tickets/:id/status", requireAnyAdminPermission("users.mana
 
 // B4 — boost / pin to Discover
 router.get("/discover-boosts", requireAdminPermission("recommendations.manage"), listDiscoverBoosts);
+router.get("/discover-boosts/search", requireAdminPermission("recommendations.manage"), searchBoostTargets);
 router.post("/discover-boosts", requireAdminPermission("recommendations.manage"), createDiscoverBoost);
 router.post("/discover-boosts/:id/end", requireAdminPermission("recommendations.manage"), endDiscoverBoost);
 

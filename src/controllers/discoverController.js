@@ -1129,7 +1129,7 @@ export const getDiscover = asyncHandler(async (req, res) => {
   });
   const nextCursor = rankedPage.hasMore ? String(cursor + limit) : null;
   // B4: pinned and boosted launch creators lead the first page (and are not repeated on later pages).
-  const boosts = await activeDiscoverBoosts().catch(() => []);
+  const boosts = (await activeDiscoverBoosts().catch(() => [])).filter((boost) => boost.targetType !== "WALL_NOTE");
   if (boosts.length) {
     const boostedIds = new Set(boosts.map((boost) => String(boost.creator)));
     const boostedSlides = orderWithBoosts(filteredSlides.filter((slide) => boostedIds.has(String(slide.creator?.id || ""))), boosts);
