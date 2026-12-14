@@ -3,14 +3,14 @@ import { REPORT_REASONS } from "../constants/reportConstants.js";
 import { requireCountryFeature, requireMonetization } from "../services/monetizationService.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
-import { activeDreamGifts, changeDreamStatus, publicDream, saveDream, sendDreamGift } from "../services/dreamService.js";
+import { activeDreamGifts, changeDreamStatus, dreamAcceptsGifts, publicDream, saveDream, sendDreamGift } from "../services/dreamService.js";
 import Dream from "../models/Dream.js";
 import ApiError from "../utils/ApiError.js";
 import { deleteAsset, storeFile } from "../services/storageService.js";
 
 export const getDream = asyncHandler(async (req, res) => {
   const dream = await publicDream(req.params.username, req.user?._id);
-  let acceptingGifts = Boolean(dream && dream.status === "ACTIVE");
+  let acceptingGifts = dreamAcceptsGifts(dream); // B23: closed while under review or paused
   if (acceptingGifts) {
     try { await requireMonetization(dream.creator.id, "dream"); }
     catch (error) {
@@ -53,5 +53,7 @@ export const reportDream = asyncHandler(async (req, res) => {
   const existing = await MessageReport.findOne({ reporter: req.user._id, reportedUser: dream.creator, scope: "PROFILE", "snapshot.dreamId": String(dream._id) });
   if (existing) return sendResponse(res, 200, "Dream report received", { reportId: String(existing._id), status: existing.status });
   const report = await MessageReport.create({ reporter: req.user._id, reportedUser: dream.creator, scope: "PROFILE", reason: req.body.reason, details: "Reported Dream: " + dream.title, snapshot: { frozenAt: new Date(), dreamId: String(dream._id), title: dream.title, reason: dream.reason, photo: dream.photo, userId: String(dream.creator) } });
+  // B23: a report pauses new gifts until a moderator decides in Admin → Dream review.
+  if (dream.status === "ACTIVE" && dream.reviewStatus !== "REJECTED") await Dream.updateOne({ _id: dream._id }, { $set: { reviewStatus: "PAUSED" }, $push: { reports: { user: req.user._id, reason: req.body.reason } } });
   return sendResponse(res, 201, "Dream report received", { reportId: String(report._id), status: report.status });
 });

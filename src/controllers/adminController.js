@@ -327,6 +327,7 @@ export const resolveMessageReport = asyncHandler(async (req, res) => {
   if (action === "ACCOUNT_RESTRICTED" && !isUserReport) throw new ApiError(400, "Account restrictions must be applied from User reports");
   if (action === "MESSAGING_RESTRICTED" && isUserReport) throw new ApiError(400, "Messaging restrictions must be applied from Message reports");
   if (["RESOLVED", "CLOSED"].includes(report.status) && action !== "RESTRICTION_LIFTED") throw new ApiError(409, "This report is already resolved");
+  if (action === "REMOVED") { const { default: LegalHold } = await import("../models/LegalHold.js"); if (await LegalHold.exists({ targetType: "REPORT", targetId: String(report._id), active: true })) throw new ApiError(423, "This case is under a deletion hold (child safety). Use Hide; only the Main Admin can release the hold", "LEGAL_HOLD_ACTIVE"); }
 
   let restrictionUntil = null;
   if (action === "ACCOUNT_RESTRICTED" || action === "MESSAGING_RESTRICTED") {
