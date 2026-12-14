@@ -1,9 +1,10 @@
 import { recommendationFeedPage, feedWindow, feedCutoff } from "../services/recommendationFeedService.js";
 import { getActiveRecommendationConfig } from "../services/recommendationService.js";
 import { assertWallLocationSafety, readWallArea } from "../services/wallMeetupSafetyService.js";
+import { getDiscoveryExclusions } from "../services/reachLimitService.js";
 import User from "../models/User.js";
 import { businessOfferVisibilityFilter, enforceBusinessOffer } from "../services/businessPolicyService.js";
-import { filterRecommendationItems, getRecommendationExclusions } from "../services/recommendationExclusionService.js";
+import { filterRecommendationItems } from "../services/recommendationExclusionService.js";
 import { assertWallEditAllowed, canEditWallNote, wallEditDeadline, wallNoteVersion } from "../services/wallEditService.js";
 import { canReadWallNote, publicWallModerationFilter } from "../services/wallModerationAccess.js";
 import { wallViewCount } from "../services/wallViewCount.js";
@@ -123,7 +124,7 @@ export function preserveWallTrustOrder(items, rows) {
   return [...items].sort((a, b) => (penalties.get(String(a.id)) || 0) - (penalties.get(String(b.id)) || 0));
 }
 
-export const postControllerTestUtils = { recommendationFeedPage, getActiveRecommendationConfig, feedFilterQuery, personalizeCandidates, getRecommendationExclusions, businessOfferVisibilityFilter };
+export const postControllerTestUtils = { recommendationFeedPage, getActiveRecommendationConfig, feedFilterQuery, personalizeCandidates, getRecommendationExclusions: getDiscoveryExclusions, businessOfferVisibilityFilter };
 
 async function trackPostEvent(req, eventType, postId, extra = {}) {
   const sessionId = readAnalyticsSessionId(req);

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { applyNewCreatorReview } from "./reachLimitService.js";
 import mongoose from "mongoose";
 import Chapter from "../models/Chapter.js";
 import Publication from "../models/Publication.js";
@@ -90,7 +91,7 @@ async function requireSellerEligibilityForPublication(creatorId, id) {
   const monetized = publication?.kind === "PREMIUM_WORLD" || publication?.kind === "EXPERIENCE" || (publication?.kind === "SEEN" && publication?.pricing?.mode === "ONE_TIME");
   if (monetized) await assertCreatorCanMonetize(creatorId);
 }
-export const submitPublication = async (creatorId, id, payload) => { await requireSellerEligibilityForPublication(creatorId, id); return submit(creatorId, id, "DRAFT", "SUBMITTED", expectedVersion(payload)); };
+export const submitPublication = async (creatorId, id, payload) => { await requireSellerEligibilityForPublication(creatorId, id); const publication = await submit(creatorId, id, "DRAFT", "SUBMITTED", expectedVersion(payload)); void applyNewCreatorReview(publication); /* B3 */ return publication; };
 export const resubmitPublication = async (creatorId, id, payload) => { await requireSellerEligibilityForPublication(creatorId, id); return submit(creatorId, id, "CHANGES_REQUESTED", "RESUBMITTED", expectedVersion(payload)); };
 export async function startPublishedRevision(creatorId, id, payload) {
   ensureId(id);
