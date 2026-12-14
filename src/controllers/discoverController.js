@@ -1,7 +1,7 @@
 import { businessOfferVisibilityFilter } from "../services/businessPolicyService.js";
 import { getActiveRecommendationConfig } from "../services/recommendationService.js";
 import { recommendationFeedPage } from "../services/recommendationFeedService.js";
-import { filterExcludedStorySources, getRecommendationExclusions, isRecommendationExcluded } from "../services/recommendationExclusionService.js";
+import { filterExcludedStorySources, isRecommendationExcluded } from "../services/recommendationExclusionService.js";
 import { publicWallModerationFilter } from "../services/wallModerationAccess.js";
 import { discoverCardReason } from "../services/discoverReasonService.js";
 import mongoose from "mongoose";
@@ -37,6 +37,7 @@ import ApiError from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendResponse } from "../utils/response.js";
 import { normalizeReportReason } from "../constants/reportConstants.js";
+import { getDiscoveryExclusions } from "../services/reachLimitService.js";
 
 const DISCOVER_TAGS = [
   "Photography", "Travel", "Fitness", "Food", "Music", "Gaming", "Fashion", "Art",
@@ -859,7 +860,7 @@ export function selectSidebarSeens(seens = []) {
 }
 
 async function discoverSidebar(viewer, profiles) {
-  const exclusions = await getRecommendationExclusions();
+  const exclusions = await getDiscoveryExclusions(); // B2
   profiles = profiles.filter(item => !isRecommendationExcluded(item, exclusions));
   const creatorIds = profiles.map(profile => profile.user._id);
   const audience = await seenVisibilityFilter(viewer, creatorIds);
@@ -884,7 +885,7 @@ async function discoverSidebar(viewer, profiles) {
 }
 
 export const getDiscover = asyncHandler(async (req, res) => {
-  const exclusions = await getRecommendationExclusions();
+  const exclusions = await getDiscoveryExclusions(); // B2
   const activeConfig = await getActiveRecommendationConfig();
   if (!req.user) {
     if (req.query.view !== "sidebar") throw new ApiError(401, "Sign in to open Discover");
