@@ -5,7 +5,7 @@ import { freezeMessageEvidence, isMessageEvidenceScope } from "../services/messa
 import { REPORT_REASONS, URGENT_REPORT_REASONS } from "../constants/reportConstants.js";
 
 const messageReportSchema = new mongoose.Schema({
-  reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required() { const source = this.source || this.getUpdate?.()?.$setOnInsert?.source || this.getUpdate?.()?.$set?.source; return !["UPLOAD_SCAN", "AUTOMATED_DUPLICATE"].includes(source); }, default: null, index: true },
+  reporter: { type: mongoose.Schema.Types.ObjectId, ref: "User", required() { const source = this.source || this.getUpdate?.()?.$setOnInsert?.source || this.getUpdate?.()?.$set?.source; return !["UPLOAD_SCAN", "AUTOMATED_DUPLICATE", "AUTOMATED_FILTER"].includes(source); }, default: null, index: true },
   reportedUser: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
   scope: { type: String, enum: ["MESSAGE", "GROUP_MESSAGE", "CONVERSATION", "FEED_POST", "COMMENT", "PROFILE", "PROFILE_MEDIA", "SEEN", "CHAPTER", "WORLD", "STORY", "GIFT", "DIRECT_ACCESS"], required: true },
   message: { type: mongoose.Schema.Types.ObjectId, ref: "Message", default: null },
@@ -27,7 +27,7 @@ const messageReportSchema = new mongoose.Schema({
   details: { type: String, trim: true, maxlength: 1000, default: "" },
   snapshot: { type: mongoose.Schema.Types.Mixed, required: true, select: false, immutable: true },
   status: { type: String, enum: ["RECEIVED", "REVIEWING", "RESOLVED", "CLOSED"], default: "RECEIVED", index: true },
-  source: { type: String, enum: ["USER_REPORT", "UPLOAD_SCAN", "DIRECT_ACCESS_DISPUTE", "AUTOMATED_DUPLICATE"], default: "USER_REPORT", index: true },
+  source: { type: String, enum: ["USER_REPORT", "UPLOAD_SCAN", "DIRECT_ACCESS_DISPUTE", "AUTOMATED_DUPLICATE", "AUTOMATED_FILTER"], default: "USER_REPORT", index: true },
   qualifiesForWallAutoHide: { type: Boolean, default: false },
   priority: { type: String, enum: ["URGENT", "STANDARD"], default: "STANDARD", index: true },
   priorityRank: { type: Number, default: 1, index: true },
