@@ -3,7 +3,7 @@ import { connectDb } from "../config/db.js";
 import { env } from "../config/env.js";
 import Story from "../models/Story.js";
 import User from "../models/User.js";
-import { storyExpiresAt } from "../services/storyExpiryService.js";
+import { isPermanentStoryAccount, storyExpiresAt } from "../services/storyExpiryService.js";
 
 const SEED_SOURCE = "creator-stories-v1";
 const HOUR = 60 * 60 * 1000;
@@ -39,7 +39,7 @@ async function seed() {
   let created = 0;
   let refreshed = 0;
 
-  const testUserIds = users.filter((user) => user.accountType === "TEST").map((user) => user._id);
+  const testUserIds = users.filter((user) => isPermanentStoryAccount(user.accountType)).map((user) => user._id);
   if (testUserIds.length) {
     await Story.updateMany(
       { creator: { $in: testUserIds } },
@@ -68,7 +68,7 @@ async function seed() {
             allowSharing: true,
             createdAt,
             updatedAt: createdAt,
-            expiresAt: creator.accountType === "TEST"
+            expiresAt: isPermanentStoryAccount(creator.accountType)
               ? storyExpiresAt(creator.accountType, now)
               : new Date(storyExpiresAt(creator.accountType, now).getTime() - index * HOUR),
           },
