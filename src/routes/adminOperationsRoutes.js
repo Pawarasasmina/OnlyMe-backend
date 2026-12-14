@@ -7,6 +7,7 @@ import { acknowledgeUnifiedReport, actionUnifiedReport, createLegalHold, exportH
 import { exportContentHistory, exportUserPackage } from "../controllers/adminExportController.js";
 import { listMembershipWorlds, getWorldMemberships, adminCancelMembership, adminRefundMembershipPayment } from "../controllers/adminWorldMembershipController.js";
 import { adminFinancialMutationLimit } from "../middleware/financialRateLimit.js";
+import { getAdminUserSummary } from "../controllers/adminUserSummaryController.js";
 import { getMonitoringStatus } from "../controllers/monitoringController.js";
 
 const router = Router();
@@ -25,6 +26,7 @@ router.get("/alert-settings", requireAdminPermission("governance.view"), getAler
 router.put("/alert-settings", requireAdminPermission("governance.manage"), updateAlertSettings);
 router.post("/alert-settings/test", requireAdminPermission("governance.manage"), testAlertChannel);
 router.get("/users/:id/investigation", requireAdminPermission("users.view"), getAdminUserDetail);
+router.get("/users/:id/summary", requireAdminPermission("users.view"), getAdminUserSummary); // B14
 router.post("/users/:id/enforce", requireAdminPermission("users.manage"), enforceUser);
 router.get("/audit-log", requireAdminPermission("governance.view"), listAuditEvents);
 router.get("/governance/targets", requireAdminPermission("governance.view"), searchGovernanceTargets);
