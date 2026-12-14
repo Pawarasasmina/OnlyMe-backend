@@ -23,6 +23,7 @@ import { effectiveAdminRole } from "../middleware/adminPermissionMiddleware.js";
 import { clearDiscoverBoostCache } from "../services/discoverBoostService.js";
 import { buySellRules, PROHIBITED_CATEGORIES, saveBuySellRules } from "../services/buySellRulesService.js";
 import { buildMoneyOverview } from "../services/moneyOverviewService.js";
+import { getModerationMetrics } from "../services/moderationMetricsService.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const DUBAI_OFFSET = 4 * 60 * 60 * 1000;
@@ -287,11 +288,10 @@ export const getOwnerDailyView = asyncHandler(async (req, res) => {
   const todayStart = dubaiDayStart();
   const now = new Date();
   const weekStart = new Date(todayStart.getTime() - 7 * DAY);
-  const [today, week, monitorToday, monitorWeek, openReports, overdueReports, openTickets, overdueTickets, alerts] = await Promise.all([
+  const [today, week, monitorToday, monitorWeek, reportMetrics, openTickets, overdueTickets, alerts] = await Promise.all([
     countWindow(todayStart, now), countWindow(weekStart, todayStart),
     monitoringWindow(todayStart, now), monitoringWindow(weekStart, todayStart),
-    Promise.all([MessageReport.countDocuments({ status: { $in: ["RECEIVED", "REVIEWING"] } }), PublicationReport.countDocuments({ status: { $in: ["RECEIVED", "REVIEWING"] } })]).then(([a, b]) => a + b),
-    MessageReport.countDocuments({ status: { $in: ["RECEIVED", "REVIEWING"] }, dueAt: { $lt: now } }),
+    getModerationMetrics(now),
     SupportTicket.countDocuments({ status: { $ne: "SOLVED" } }),
     SupportTicket.countDocuments({ status: { $ne: "SOLVED" }, firstRepliedAt: null, firstReplyDueAt: { $lt: now } }),
     OperationalAlert.find({ createdAt: { $gte: weekStart } }).sort({ createdAt: -1 }).limit(10).lean(),
@@ -315,7 +315,7 @@ export const getOwnerDailyView = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, "Owner daily view fetched", {
     generatedAt: now, timezone: "Asia/Dubai", todayStart,
     metrics: [metric("signUps", "Real sign-ups"), metric("activeCreators", "Active creators"), metric("newSeens", "New Seens"), metric("reports", "New reports"), metric("supportTickets", "New support requests")],
-    queues: { openReports, overdueReports, openTickets, overdueTickets },
+    queues: { openReports: reportMetrics.summary.open, overdueReports: reportMetrics.summary.overdue, openTickets, overdueTickets },
     money,
     app: { today: monitorToday, avg7: { errors: avg(monitorWeek.errors), errorRate: monitorWeek.errorRate, avgScreenMs: monitorWeek.avgScreenMs, avgApiMs: monitorWeek.avgApiMs } },
     alerts: alerts.map((item) => ({ id: item._id, type: item.type, status: item.status, message: item.message, createdAt: item.createdAt })),
