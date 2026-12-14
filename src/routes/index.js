@@ -50,6 +50,8 @@ import shareRoutes from "./shareRoutes.js";
 import verifiedCreatorRoutes from "./verifiedCreatorRoutes.js";
 import adminVerifiedCreatorRoutes from "./adminVerifiedCreatorRoutes.js";
 import adminUsernameProtectionRoutes from "./adminUsernameProtectionRoutes.js";
+import adminLaunchOpsRoutes from "./adminLaunchOpsRoutes.js";
+import supportRoutes from "./supportRoutes.js";
 import { sendResponse } from "../utils/response.js";
 
 const router = Router();
@@ -60,6 +62,7 @@ router.use("/auth", authRoutes);
 router.use("/users", userRoutes);
 router.use("/profile", profileRoutes);
 router.use("/settings", settingsRoutes);
+router.use("/support", supportRoutes); // A16 support inbox (user side)
 router.use("/business", businessRoutes);
 router.use("/profiles", unifiedProfileRoutes);
 router.use("/publications", publicationRoutes);
@@ -93,6 +96,7 @@ router.use("/admin",adminFinancialRoutes);
 router.use("/admin/analytics", adminAnalyticsRoutes);
 router.use("/admin", adminOperationsRoutes);
 router.use("/admin", adminUsernameProtectionRoutes);
+router.use("/admin", adminLaunchOpsRoutes); // batch 2: support inbox, boosts, Dream review, child safety, owner view, Buy & Sell rules
 router.use("/admin", adminBusinessRoutes);
 router.use("/appeals", appealRoutes);
 router.use("/analytics", analyticsRoutes);
