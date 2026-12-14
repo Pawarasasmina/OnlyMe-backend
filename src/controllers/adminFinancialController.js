@@ -19,7 +19,7 @@ import { financialModeForAccountType } from "../constants/accountTypeConstants.j
 import AdminAuditEvent from "../models/AdminAuditEvent.js";
 import { effectiveAdminRole } from "../middleware/adminPermissionMiddleware.js";
 import { assertManualAdjustmentAccess, assertManualAdjustmentTarget } from "../validators/manualAdjustmentPolicy.js";
-import { getWebCoinTaxRate, setWebCoinTaxRate } from "../services/coinPackService.js";
+import { coinPackCatalog, getWebCoinTaxRate, setWebCoinTaxRate } from "../services/coinPackService.js";
 import { transitionPayout } from "../services/payoutService.js";
 import { getCreatorReferralPolicy, setCreatorReferralPolicy } from "../services/creatorReferralPolicyService.js";
 import DAWindow from "../models/DAWindow.js";
@@ -205,3 +205,6 @@ export const updatePayoutStatus = asyncHandler(async (req, res) => {
   await financialAudit(req, "PAYOUT_STATUS_UPDATED", String(req.params.id), reason || status, { status, restoredEntry: result.restoredEntry });
   return sendResponse(res, 200, "Payout status updated", { payout: result.payout, restoredEntry: result.restoredEntry, retryLedgerEntry: result.retryLedgerEntry });
 });
+
+// B11: read-only view of the coin packs fixed in code.
+export const getCoinPacks = asyncHandler(async (_req, res) => sendResponse(res, 200, "Coin packs fetched", { ...coinPackCatalog(), webTaxPercent: await getWebCoinTaxRate() }));

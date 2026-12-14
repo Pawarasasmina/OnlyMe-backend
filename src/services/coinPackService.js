@@ -7,9 +7,17 @@ export const WEB_COIN_PACKS = Object.freeze([
   Object.freeze({ id: "WEB_100", stars: 100, bonusStars: 5, subtotalUsd: 14.99, badge: null }),
   Object.freeze({ id: "WEB_300", stars: 300, bonusStars: 20, subtotalUsd: 44.99, badge: null }),
   Object.freeze({ id: "WEB_500", stars: 500, bonusStars: 50, subtotalUsd: 74.49, badge: "popular" }),
-  Object.freeze({ id: "WEB_1000", stars: 1000, bonusStars: 150, subtotalUsd: 148.99, badge: "best_value" }),
-  Object.freeze({ id: "WEB_2500", stars: 2500, bonusStars: 500, subtotalUsd: 372.49, badge: null }),
+  Object.freeze({ id: "WEB_1000", stars: 1000, bonusStars: 100, subtotalUsd: 148.99, badge: "best_value" }),
+  Object.freeze({ id: "WEB_2500", stars: 2500, bonusStars: 250, subtotalUsd: 372.49, badge: null }),
 ]);
+
+// B11: packs and bonuses are code constants (a change needs a release). Pack bonus is web only and at most 10%.
+export const MAX_PACK_BONUS_RATIO = 0.1;
+// In-app (Apple/Google) price for reference; store packs carry no bonus.
+export const APP_COIN_PACKS = Object.freeze([
+  Object.freeze({ id: "APP_100", stars: 100, bonusStars: 0, priceUsd: 19.99 }),
+]);
+export const coinPackCatalog = () => ({ coinsPerUsd: 10, webCoinUsd: WEB_COIN_USD, maxPackBonusPercent: MAX_PACK_BONUS_RATIO * 100, web: WEB_COIN_PACKS, app: APP_COIN_PACKS });
 
 const TAX_KEY = "WEB_COIN_TAX_RATE";
 export async function getWebCoinTaxRate() {
