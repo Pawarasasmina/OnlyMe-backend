@@ -64,6 +64,7 @@ function siblingFilter(report, model) {
 }
 
 export const listUnifiedReports = asyncHandler(async (req, res) => {
+  const dateDirection = req.query.sort === "newest" ? -1 : 1;
   const status = clean(req.query.status, 30).toUpperCase();
   const match = status && ["RECEIVED", "REVIEWING", "RESOLVED", "CLOSED"].includes(status)
     ? { status }
@@ -79,7 +80,7 @@ export const listUnifiedReports = asyncHandler(async (req, res) => {
     .filter((item) => !req.query.priority || item.priority === String(req.query.priority).toUpperCase())
     .filter((item) => req.query.overdue !== "true" || item.overdue)
     .filter((item) => req.query.dueSoon !== "true" || (!item.overdue && new Date(item.dueAt) - new Date() <= 4 * 3600000))
-    .sort((a, b) => b.priorityRank - a.priorityRank || new Date(a.createdAt) - new Date(b.createdAt));
+    .sort((a, b) => b.priorityRank - a.priorityRank || dateDirection * (new Date(a.createdAt) - new Date(b.createdAt)));
   const page = Math.max(1, Number(req.query.page) || 1); const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 40));
   return sendResponse(res, 200, "Unified report queue fetched", { items: items.slice((page - 1) * limit, page * limit), summary: { total: items.length, ...metrics.summary }, pagination: { page, limit, total: items.length, pages: Math.max(1, Math.ceil(items.length / limit)) } });
 });
