@@ -16,6 +16,17 @@ test("contacts and messenger references include unicode digits and obfuscation",
   for (const text of ["https://example.com", "www.example.com", "example.com/path"]) assert.throws(() => validateWallCreation({ postType: "Question", text }, {}, user), { code: "WALL_NEW_ACCOUNT_LINK" });
   assert.throws(() => validateWallCreation({ postType: "Question", text: "Hi", voiceTranscript: "WhatsApp me" }, {}, user), { code: "WALL_CONTACT_DETAILS" });
 });
+test("calendar dates do not trigger contact warnings while phone numbers still do", () => {
+  for (const text of [
+    "QA booking dispute test 2026-12-15: service session, total price includes all fees. Test accounts only.",
+    "Available on 2026-12-15", "Available on 2024-02-29", "Available on 2026.12.15",
+  ]) assert.equal(hasWallContacts(text), false, text);
+  for (const text of [
+    "2026-12-15: call 0771234567", "+2026-12-15", "2026-12-15-1234",
+    "2026-02-30", "2026-13-15", "2026-12-15 Telegram me",
+  ]) assert.equal(hasWallContacts(text), true, text);
+});
+
 test("duplicate normalization ignores punctuation, case, spacing and invisible separators", () => {
   assert.equal(textHash(" HELLO,   neighbour!!! "), textHash("hello neighbour"));
   assert.equal(textHash("hel\u200blo neighbour"), textHash("hello neighbour"));

@@ -9,7 +9,18 @@ export function hasWallContacts(value = "") {
   const text = String(value).normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   if (/(?:whats\s*app|telegram|viber|\bsignal\b|snapchat|\bsnap\b|wechat|discord|messenger|wa\s*\.\s*me|t\s*\.\s*me|signal\s*\.\s*me|m\s*\.\s*me|line\s*\.\s*me|واتساب|تلغرام|телеграм|ватсап|вотсап)/iu.test(text)) return true;
   const phones = text.match(/\+?\p{Nd}[\p{Nd}\s().-]{5,}\p{Nd}/gu) || [];
-  return phones.some(phone => (phone.match(/\p{Nd}/gu) || []).length >= 8);
+  return phones.some(phone => {
+    // A complete calendar date is not a phone number. Check the whole match so
+    // a longer contact number containing a date-like fragment stays blocked.
+    const candidate = phone.trim();
+    const date = candidate.match(/^((?:19|20)\d{2})([-.])(\d{1,2})\2(\d{1,2})$/);
+    if (date) {
+      const year = Number(date[1]), month = Number(date[3]), day = Number(date[4]);
+      const parsed = new Date(Date.UTC(year, month - 1, day));
+      if (parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day) return false;
+    }
+    return (phone.match(/\p{Nd}/gu) || []).length >= 8;
+  });
 }
 export function wallAccountPolicy(user = {}, now = Date.now()) {
   const joined = new Date(user.createdAt).getTime();
